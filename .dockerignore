@@ -1,0 +1,30 @@
+# Dependencies
+node_modules
+
+# Next.js build output
+.next
+out
+
+# Git & IDE
+.git
+.gitignore
+.vscode
+.idea
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Misc
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+*.tsbuildinfo
+README.md
+BACKLOG.md
+requirements.md
+totogoal機能追加要件.md
+AGENTS.md
+tests
