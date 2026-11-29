@@ -65,8 +65,9 @@ jobs:
           image: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.ARTIFACT_REGISTRY_REPO || 'toto-edge' }}/${{ env.SERVICE_NAME }}:${{ github.sha }}
           flags: >-
             --service-account=${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
+            --allow-unauthenticated
             --min-instances=0
             --max-instances=3
             --timeout=120
             --set-env-vars=NODE_ENV=production,GCS_BUCKET_NAME=${{ vars.GCS_BUCKET_NAME }},GCS_STATE_OBJECT=toto-edge/state.json
-            --set-secrets=GEMINI_API_KEY=GEMINI_API_KEY:latest
+            --set-secrets=APP_ACCESS_PASSPHRASE=APP_ACCESS_PASSPHRASE:latest,GEMINI_API_KEY=GEMINI_API_KEY:latest
