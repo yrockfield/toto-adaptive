@@ -9,7 +9,6 @@ import {
 import {
   buildGoal3MatchesForRound,
   buildInitialSeedDatabase,
-  convertGoal3SpecToMatches,
   OFFICIAL_ROUNDS_CATALOG,
   SEED_DATA_VERSION,
 } from "./seedData";
@@ -36,121 +35,37 @@ export class TotoDatabase extends Dexie {
 export const db = new TotoDatabase();
 
 /**
- * 初回起動時および公式データバージョン更新時にシードデータ（公式開催回・対戦カード・結果）をIndexedDBへ投入・同期
+ * 初回起動時および公式データバージョン更新時にシードデータを非破壊マージでIndexedDBへ投入
+ * - 既に存在するレコード（ユーザー編集・確定結果・AI解説等）は上書き・削除しない
+ * - 未登録の公式シードIDのみを補完追加する
  */
 export async function ensureSeedData(): Promise<void> {
   if (typeof window === "undefined") return;
   const count = await db.rounds.count();
   const savedVersion = window.localStorage.getItem("toto_seed_data_version");
-  const r1670 = await db.rounds.get("round-1670-toto");
-  const r1672Goal3 = await db.goal3Rounds.get("round-1672-goal3");
-  const isStaleCard =
-    !r1670 ||
-    r1670.matches[0]?.homeTeam !== "清水" ||
-    r1670.matches[0]?.awayTeam !== "東京V" ||
-    (r1672Goal3 !== undefined &&
-      r1672Goal3.matches[0]?.homeTeam.teamName !== "C大阪");
 
-  if (count === 0 || savedVersion !== SEED_DATA_VERSION || isStaleCard) {
+  if (count === 0 || savedVersion !== SEED_DATA_VERSION) {
     const seed = buildInitialSeedDatabase();
-    const seedLearning = learnFromSettledRounds(seed.rounds);
     await db.transaction("rw", db.rounds, db.goal3Rounds, async () => {
       const existingRounds = await db.rounds.toArray();
       const existingGoal3Rounds = await db.goal3Rounds.toArray();
 
-      const commentaryByRoundId = new Map<
-        string,
-        Pick<
-          RoundRecord,
-          "aiCommentary" | "aiCommentaryProvider" | "aiCommentaryUpdatedAt"
-        >
-      >();
-      existingRounds.forEach((r) => {
-        if (r.aiCommentary) {
-          commentaryByRoundId.set(r.id, {
-            aiCommentary: r.aiCommentary,
-            aiCommentaryProvider: r.aiCommentaryProvider,
-            aiCommentaryUpdatedAt: r.aiCommentaryUpdatedAt,
-          });
-        }
-      });
+      const existingRoundIds = new Set(existingRounds.map((r) => r.id));
+      const existingGoal3Ids = new Set(existingGoal3Rounds.map((g) => g.id));
 
-      const commentaryByGoal3Id = new Map<
-        string,
-        Pick<
-          Goal3RoundRecord,
-          "aiCommentary" | "aiCommentaryProvider" | "aiCommentaryUpdatedAt"
-        >
-      >();
-      existingGoal3Rounds.forEach((g) => {
-        if (g.aiCommentary) {
-          commentaryByGoal3Id.set(g.id, {
-            aiCommentary: g.aiCommentary,
-            aiCommentaryProvider: g.aiCommentaryProvider,
-            aiCommentaryUpdatedAt: g.aiCommentaryUpdatedAt,
-          });
-        }
-      });
+      const missingSeedRounds = seed.rounds.filter(
+        (r) => !existingRoundIds.has(r.id)
+      );
+      const missingSeedGoal3 = seed.goal3Rounds.filter(
+        (g) => !existingGoal3Ids.has(g.id)
+      );
 
-      const mergedSeedRounds = seed.rounds.map((r) => ({
-        ...r,
-        ...(commentaryByRoundId.get(r.id) || {}),
-      }));
-      const mergedSeedGoal3 = seed.goal3Rounds.map((g) => ({
-        ...g,
-        ...(commentaryByGoal3Id.get(g.id) || {}),
-      }));
-
-      // ユーザーが新規追加した第1671回以降のレコードは保持しつつ、
-      // 公式カタログに正しい totoGOAL3 指定3試合が存在する場合は古いカード(toto上位3枠フォールバック等)を公式指定3試合へ同期
-      const userRounds = existingRounds.filter((r) => r.roundNo >= 1671);
-      const userGoal3Rounds = existingGoal3Rounds
-        .filter((g) => g.roundNo >= 1671)
-        .map((g) => {
-          const catalogGoal3 = OFFICIAL_ROUNDS_CATALOG[g.roundNo]?.goal3;
-          if (!catalogGoal3) return g;
-          const isExactCard = catalogGoal3.matches.every(
-            (specM, idx) =>
-              g.matches[idx]?.homeTeam.teamName === specM.homeTeam.teamName &&
-              g.matches[idx]?.awayTeam.teamName === specM.awayTeam.teamName
-          );
-          if (isExactCard) return g;
-
-          const officialG3Matches = convertGoal3SpecToMatches(
-            catalogGoal3.matches,
-            g.isSettled
-          );
-          const gOut = runGoal3PredictionEngine(
-            officialG3Matches,
-            g.budget || 800,
-            catalogGoal3.salesAmount || g.salesAmount,
-            catalogGoal3.carryOver ?? g.carryOver,
-            seedLearning
-          );
-          if (g.isSettled) {
-            gOut.updatedMatches.forEach((m, idx) => {
-              m.homeTeam.actualScore =
-                catalogGoal3.matches[idx].homeTeam.actualScore;
-              m.awayTeam.actualScore =
-                catalogGoal3.matches[idx].awayTeam.actualScore;
-            });
-          }
-          return {
-            ...g,
-            salesAmount: catalogGoal3.salesAmount || g.salesAmount,
-            carryOver: catalogGoal3.carryOver ?? g.carryOver,
-            matches: gOut.updatedMatches,
-            baselineCombinations: gOut.baselineCombinations,
-            combinations: gOut.combinations,
-            baselineEstDividends: gOut.baselineEstDividends,
-            estDividends: gOut.estDividends,
-          };
-        });
-
-      await db.rounds.clear();
-      await db.goal3Rounds.clear();
-      await db.rounds.bulkPut([...mergedSeedRounds, ...userRounds]);
-      await db.goal3Rounds.bulkPut([...mergedSeedGoal3, ...userGoal3Rounds]);
+      if (missingSeedRounds.length > 0) {
+        await db.rounds.bulkPut(missingSeedRounds);
+      }
+      if (missingSeedGoal3.length > 0) {
+        await db.goal3Rounds.bulkPut(missingSeedGoal3);
+      }
     });
     window.localStorage.setItem("toto_seed_data_version", SEED_DATA_VERSION);
   }

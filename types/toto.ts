@@ -39,6 +39,29 @@ export interface ModelPrediction {
   appliedCorrections?: string[]; // Adaptiveのみ適用されたバイアス補正内容
 }
 
+export interface PurchasedPredictionSnapshot {
+  purchasedAt: string;
+  budget: number;
+  mouths: number;
+  marksByMatch: Record<number, Mark[]>;
+  combinations: Mark[][];
+}
+
+export interface PurchasedGoal3Snapshot {
+  purchasedAt: string;
+  budget: number;
+  mouths: number;
+  picksBySlot: [
+    GoalScorePick[],
+    GoalScorePick[],
+    GoalScorePick[],
+    GoalScorePick[],
+    GoalScorePick[],
+    GoalScorePick[]
+  ];
+  combinations: GoalScorePick[][];
+}
+
 // --- 開催回ごとの全体レコード（ストレージ保存単位） ---
 export interface RoundRecord {
   id: string; // 例: "round-1670-toto"
@@ -63,6 +86,11 @@ export interface RoundRecord {
   // 理論配当レンジ
   baselineEstDividend: { min: number; median: number; max: number };
   adaptiveEstDividend: { min: number; median: number; max: number };
+
+  // 投票済み（購入済み）スナップショット
+  isPurchased?: boolean;
+  purchasedPrediction?: PurchasedPredictionSnapshot;
+  purchasedHitCount?: number;
 
   // 確定後実績サマリー
   isSettled: boolean; // 試合結果確定済みフラグ
@@ -129,6 +157,11 @@ export interface Goal3RoundRecord {
     firstPrize: { min: number; median: number; max: number }; // 1等 (6チーム全的中: 原資30%)
     secondPrize: { min: number; median: number; max: number }; // 2等 (1チーム外れ: 原資20%)
   };
+
+  // 投票済み（購入済み）スナップショット
+  isPurchased?: boolean;
+  purchasedPrediction?: PurchasedGoal3Snapshot;
+  purchasedHitCount?: number;
 
   isSettled: boolean;
   baselineHitCount?: number; // 0〜6

@@ -1,13 +1,17 @@
 "use client";
 
 import React from "react";
-import { Mark, RoundRecord } from "@/types/toto";
+import { Eye, EyeOff } from "lucide-react";
+import { AdaptiveLearningSummary, Mark, RoundRecord } from "@/types/toto";
 
 interface PredictionCardProps {
   round: RoundRecord;
   selectedModelForCopy: "baseline" | "adaptive";
   onSelectModelForCopy: (model: "baseline" | "adaptive") => void;
   historicalAvgHits: { baseline: number; adaptive: number };
+  showBaseline: boolean;
+  onToggleShowBaseline: () => void;
+  learningSummary?: AdaptiveLearningSummary;
 }
 
 function formatYenCompact(amount: number): string {
@@ -53,6 +57,9 @@ export function PredictionCard({
   selectedModelForCopy,
   onSelectModelForCopy,
   historicalAvgHits,
+  showBaseline,
+  onToggleShowBaseline,
+  learningSummary,
 }: PredictionCardProps) {
   const baseMultiMatches = round.matches.filter(
     (m) => m.baseline.recommendedMarks.length > 1
@@ -68,6 +75,24 @@ export function PredictionCard({
     round.matches.reduce((acc, m) => acc + m.adaptive.edgeRatio, 0) /
     Math.max(1, round.matches.length);
 
+  const avgHomeXg =
+    round.matches.reduce((acc, m) => acc + m.features.homeXg, 0) /
+    Math.max(1, round.matches.length);
+  const avgAwayXg =
+    round.matches.reduce((acc, m) => acc + m.features.awayXg, 0) /
+    Math.max(1, round.matches.length);
+  const avgHomeXga =
+    round.matches.reduce((acc, m) => acc + m.features.homeXga, 0) /
+    Math.max(1, round.matches.length);
+  const avgAwayXga =
+    round.matches.reduce((acc, m) => acc + m.features.awayXga, 0) /
+    Math.max(1, round.matches.length);
+
+  const overpopularMatches = round.matches.filter(
+    (m) => m.adaptive.tag === "overpopular"
+  );
+  const valueMatches = round.matches.filter((m) => m.adaptive.tag === "value");
+
   const baseDoubles = round.matches.filter(
     (m) => m.baseline.recommendedMarks.length === 2
   ).length;
@@ -82,40 +107,156 @@ export function PredictionCard({
     (m) => m.adaptive.recommendedMarks.length === 3
   ).length;
 
-  const isAdaptiveSelected = selectedModelForCopy === "adaptive";
+  const isAdaptiveSelected = !showBaseline || selectedModelForCopy === "adaptive";
 
   return (
     <div className="space-y-3">
-      {/* Mobile Model Switcher (Compact Tab) */}
-      <div className="grid grid-cols-2 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 lg:hidden">
+      {/* Baseline Toggle Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-xs text-slate-400">
+          {showBaseline
+            ? "A/B比較モード（Baseline vs Adaptive）を表示中"
+            : "Adaptive 予想 ＋ 試合参考スタッツ（xG / 被xGA）モード"}
+        </div>
         <button
           type="button"
-          onClick={() => onSelectModelForCopy("adaptive")}
-          className={`py-2 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-            isAdaptiveSelected
-              ? "bg-purple-600 text-white shadow-sm"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
+          onClick={onToggleShowBaseline}
+          className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-300 inline-flex items-center gap-1.5 transition"
         >
-          <span className="w-2 h-2 rounded-full bg-purple-300" />
-          <span>Adaptive (推奨)</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onSelectModelForCopy("baseline")}
-          className={`py-2 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-            !isAdaptiveSelected
-              ? "bg-sky-600 text-white shadow-sm"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
-        >
-          <span className="w-2 h-2 rounded-full bg-sky-300" />
-          <span>Baseline (標準)</span>
+          {showBaseline ? (
+            <>
+              <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+              <span>Baseline比較を隠す</span>
+            </>
+          ) : (
+            <>
+              <Eye className="w-3.5 h-3.5 text-sky-400" />
+              <span>Baseline比較を表示</span>
+            </>
+          )}
         </button>
       </div>
 
+      {/* Mobile Model Switcher (Only when Baseline comparison is enabled) */}
+      {showBaseline && (
+        <div className="grid grid-cols-2 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 lg:hidden">
+          <button
+            type="button"
+            onClick={() => onSelectModelForCopy("adaptive")}
+            className={`py-2 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+              isAdaptiveSelected
+                ? "bg-purple-600 text-white shadow-sm"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-purple-300" />
+            <span>Adaptive (推奨)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectModelForCopy("baseline")}
+            className={`py-2 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+              !isAdaptiveSelected
+                ? "bg-sky-600 text-white shadow-sm"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-sky-300" />
+            <span>Baseline (標準)</span>
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Left Column: Model A (Baseline) */}
+        {/* Left Column: Reference Stats Summary (Default) OR Baseline Comparison */}
+        {!showBaseline ? (
+          <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-sm flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-800">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0" />
+                  <h2 className="font-bold text-sm text-slate-100 truncate">
+                    予想参考データ（xG / 被xGA / 市場歪み）
+                  </h2>
+                </div>
+                {learningSummary && (
+                  <span className="text-[11px] text-emerald-300 font-mono shrink-0">
+                    xG重み {(learningSummary.xgWeight * 100).toFixed(0)}%
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 mb-3">
+                <div className="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800">
+                  <div className="text-[11px] text-slate-400">平均xG (H / A)</div>
+                  <div className="text-sm font-bold text-sky-300 mt-0.5 font-mono">
+                    {avgHomeXg.toFixed(2)} / {avgAwayXg.toFixed(2)}
+                    <span className="block text-[10px] font-normal text-slate-400">
+                      差 {avgHomeXg - avgAwayXg >= 0 ? "+" : ""}
+                      {(avgHomeXg - avgAwayXg).toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+                <div className="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800">
+                  <div className="text-[11px] text-slate-400">平均被xGA (H / A)</div>
+                  <div className="text-sm font-bold text-emerald-300 mt-0.5 font-mono">
+                    {avgHomeXga.toFixed(2)} / {avgAwayXga.toFixed(2)}
+                    <span className="block text-[10px] font-normal text-slate-400">
+                      守備堅実度指標
+                    </span>
+                  </div>
+                </div>
+                <div className="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800">
+                  <div className="text-[11px] text-slate-400">注目カード</div>
+                  <div className="text-xs font-bold text-slate-100 mt-0.5 leading-snug font-mono">
+                    <span className="text-rose-300">
+                      過剰人気 {overpopularMatches.length}試合
+                    </span>
+                    <span className="block text-emerald-300">
+                      高妙味 {valueMatches.length}試合
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {overpopularMatches.map((m) => (
+                  <span
+                    key={`op-${m.matchIndex}`}
+                    className="text-[11px] px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-rose-200"
+                  >
+                    #{m.matchIndex} {m.homeTeam}-{m.awayTeam} (過剰人気)
+                  </span>
+                ))}
+                {valueMatches.slice(0, 4).map((m) => (
+                  <span
+                    key={`val-${m.matchIndex}`}
+                    className="text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-200"
+                  >
+                    #{m.matchIndex} {m.homeTeam}-{m.awayTeam} (Edge{" "}
+                    {m.adaptive.edgeRatio.toFixed(2)}x)
+                  </span>
+                ))}
+                {overpopularMatches.length === 0 && valueMatches.length === 0 && (
+                  <span className="text-xs text-slate-500">
+                    顕著な市場歪みカードなし（xG・被xGAバランス重視）
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="pt-3 mt-3 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
+              <span>
+                各試合テーブルの [1][0][2] をクリックして手動微調整できます
+              </span>
+              {learningSummary && (
+                <span className="font-mono text-slate-300">
+                  逆張り成功率 {learningSummary.contrarianSuccessRate}%
+                </span>
+              )}
+            </div>
+          </div>
+        ) : (
         <div
           className={`bg-slate-900 border rounded-xl p-4 shadow-sm flex-col justify-between ${
             !isAdaptiveSelected
@@ -204,6 +345,7 @@ export function PredictionCard({
             </button>
           </div>
         </div>
+        )}
 
         {/* Right Column: Model B (Adaptive) */}
         <div

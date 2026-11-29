@@ -16,6 +16,10 @@ import {
   Mark,
   RoundRecord,
 } from "@/types/toto";
+import {
+  getEffectiveGoal3PicksForSettlement,
+  getEffectiveMarksForSettlement,
+} from "@/lib/roundState";
 
 interface ResultModalProps {
   isOpen: boolean;
@@ -341,7 +345,8 @@ export function ResultModal({
 
   const adaptHits = round.matches.reduce((acc, m, idx) => {
     const res = drafts[idx]?.result;
-    return acc + (res && m.adaptive.recommendedMarks.includes(res) ? 1 : 0);
+    const effectiveMarks = getEffectiveMarksForSettlement(round, m.matchIndex);
+    return acc + (res && effectiveMarks.includes(res) ? 1 : 0);
   }, 0);
 
   // totoGOAL3 的中数計算
@@ -358,10 +363,13 @@ export function ResultModal({
     );
   }, 0);
 
-  const goal3AdaptHits = goal3TeamsFlat.reduce((acc, t, idx) => {
+  const goal3AdaptHits = goal3TeamsFlat.reduce((acc, _t, idx) => {
     const actual = goal3Scores[idx];
+    const effectivePicks = goal3Record
+      ? getEffectiveGoal3PicksForSettlement(goal3Record, idx)
+      : [];
     return (
-      acc + (actual !== null && t.recommendedPicks.includes(actual) ? 1 : 0)
+      acc + (actual !== null && effectivePicks.includes(actual) ? 1 : 0)
     );
   }, 0);
 
@@ -403,6 +411,7 @@ export function ResultModal({
         isSettled: true,
         baselineHitCount: baseHits,
         adaptiveHitCount: adaptHits,
+        purchasedHitCount: round.isPurchased ? adaptHits : undefined,
         actualPayout: Number(actualPayout) || 0,
       };
 
@@ -420,6 +429,9 @@ export function ResultModal({
       clonedG3.isSettled = true;
       clonedG3.baselineHitCount = goal3BaseHits;
       clonedG3.adaptiveHitCount = goal3AdaptHits;
+      if (clonedG3.isPurchased) {
+        clonedG3.purchasedHitCount = goal3AdaptHits;
+      }
       clonedG3.actualFirstPayout = Number(goal3FirstPayout) || 0;
       clonedG3.actualSecondPayout = Number(goal3SecondPayout) || 0;
       await onSaveSettledGoal3Round(clonedG3);

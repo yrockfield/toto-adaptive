@@ -39,13 +39,43 @@ function parseScore(scoreStr?: string): [number, number] | null {
 }
 
 /**
+ * 当該開催回が Adaptive 学習対象となる有効な予想を持つか判定する
+ * 優先順位:
+ *  1. 投票済み（購入済み）予想スナップショットがある回 → 学習対象
+ *  2. 未購入だが AI 予想（recommendedMarks）が存在する回 → 学習対象
+ *  3. 予想自体が存在しない回 → 学習対象外（Adaptive しない）
+ */
+export function hasPredictionForAdaptiveLearning(round: RoundRecord): boolean {
+  if (round.isPurchased && round.purchasedPrediction) {
+    const purchasedMarks = Object.values(
+      round.purchasedPrediction.marksByMatch || {}
+    );
+    if (purchasedMarks.some((arr) => Array.isArray(arr) && arr.length > 0)) {
+      return true;
+    }
+  }
+  return round.matches.some(
+    (m) =>
+      Array.isArray(m.adaptive?.recommendedMarks) &&
+      m.adaptive.recommendedMarks.length > 0
+  );
+}
+
+/**
  * IndexedDB内の確定済み RoundRecord 群から3重フィードバックパラメータを学習
+ * - 予想が存在しない回は学習対象外とする
+ * - 投票済み（購入済み）予想がある回はその予想を優先して評価する
  */
 export function learnFromSettledRounds(
   records: RoundRecord[]
 ): AdaptiveLearningSummary {
   const settled = records
-    .filter((r) => r.isSettled && r.lotteryType === "toto")
+    .filter(
+      (r) =>
+        r.isSettled &&
+        r.lotteryType === "toto" &&
+        hasPredictionForAdaptiveLearning(r)
+    )
     .sort((a, b) => a.roundNo - b.roundNo);
 
   const teamResiduals: Record<string, TeamResidualStat> = {};
@@ -131,13 +161,20 @@ export function learnFromSettledRounds(
         }
       });
 
-      // 直近3〜5回のxGモデル vs 市場人気1位の的中比較（ベイズ動的重み付け用）
+      // 直近3〜5回の購入済み予想（またはAI予想）vs 市場人気1位の的中比較（ベイズ動的重み付け用）
       if (isRecent) {
-        const xgBestIdx = baseProbs.indexOf(Math.max(...baseProbs));
+        const purchasedMarks = round.isPurchased
+          ? round.purchasedPrediction?.marksByMatch?.[m.matchIndex]
+          : undefined;
         const marketBestIdx = votes.indexOf(Math.max(...votes));
         const actualIdx =
           m.actual.result === "1" ? 0 : m.actual.result === "0" ? 1 : 2;
-        if (xgBestIdx === actualIdx) recentXgHits++;
+        if (Array.isArray(purchasedMarks) && purchasedMarks.length > 0) {
+          if (purchasedMarks.includes(m.actual.result)) recentXgHits++;
+        } else {
+          const xgBestIdx = baseProbs.indexOf(Math.max(...baseProbs));
+          if (xgBestIdx === actualIdx) recentXgHits++;
+        }
         if (marketBestIdx === actualIdx) recentMarketHits++;
       }
     }

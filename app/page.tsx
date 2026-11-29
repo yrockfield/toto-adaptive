@@ -2,11 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   CloudDownload,
+  Lock,
   RefreshCw,
   SlidersHorizontal,
+  Unlock,
 } from "lucide-react";
 import {
   Goal3MatchData,
@@ -25,6 +28,18 @@ import {
   saveGoal3Round,
   saveRound,
 } from "@/lib/db";
+import {
+  applyManualMarkToggleToRound,
+  cancelPurchasedGoal3Snapshot,
+  cancelPurchasedSnapshot,
+  createPurchasedGoal3Snapshot,
+  createPurchasedSnapshot,
+  isRoundLocked,
+  loadPersistedSelection,
+  resolveInitialRoundSelection,
+  resolveRecordSettings,
+  savePersistedSelection,
+} from "@/lib/roundState";
 import {
   learnFromSettledRounds,
   runAdaptiveEngine,
@@ -62,6 +77,7 @@ export default function HomePage() {
   const [selectedModelForCopy, setSelectedModelForCopy] = useState<
     "baseline" | "adaptive"
   >("adaptive");
+  const [showBaseline, setShowBaseline] = useState<boolean>(false);
   const [isSettleOpen, setIsSettleOpen] = useState<boolean>(false);
   const [isDataFetchOpen, setIsDataFetchOpen] = useState<boolean>(false);
   const [retrainToast, setRetrainToast] = useState<string | null>(null);
@@ -73,7 +89,7 @@ export default function HomePage() {
   const [showAdvancedControls, setShowAdvancedControls] =
     useState<boolean>(false);
 
-  const loadAllFromDb = useCallback(async () => {
+  const loadAllFromDb = useCallback(async (restoreSelection: boolean = false) => {
     await ensureSeedData();
     const [rList, gList] = await Promise.all([
       getAllRounds(),
@@ -81,11 +97,34 @@ export default function HomePage() {
     ]);
     setRounds(rList);
     setGoal3Rounds(gList);
+    if (restoreSelection) {
+      const initial = resolveInitialRoundSelection(
+        rList,
+        gList,
+        loadPersistedSelection()
+      );
+      setSelectedRoundNo(initial.roundNo);
+      setLotteryType(initial.lotteryType);
+      const initRound = rList.find(
+        (r) =>
+          r.roundNo === initial.roundNo &&
+          r.lotteryType ===
+            (initial.lotteryType === "goal3" ? "toto" : initial.lotteryType)
+      );
+      const initGoal3 = gList.find((g) => g.roundNo === initial.roundNo);
+      const settings = resolveRecordSettings(
+        initial.lotteryType,
+        initRound,
+        initGoal3
+      );
+      setBudget(settings.budget);
+      setStrategy(settings.strategy);
+    }
     setLoading(false);
   }, []);
 
   useEffect(() => {
-    loadAllFromDb();
+    loadAllFromDb(true);
   }, [loadAllFromDb]);
 
   // 確定済みレコードから学習サマリーを算出
@@ -161,7 +200,27 @@ export default function HomePage() {
     return goal3Rounds.find((g) => g.roundNo === selectedRoundNo);
   }, [goal3Rounds, selectedRoundNo]);
 
-  // 予算・戦略変更時に現在のレコードを再計算して保存
+  // 現在選択中のレコードが確定済み／購入済みロック状態かどうか
+  const isCurrentRoundLocked = useMemo(() => {
+    return lotteryType === "goal3"
+      ? isRoundLocked(activeGoal3)
+      : isRoundLocked(activeRound);
+  }, [lotteryType, activeGoal3, activeRound]);
+
+  // 選択中の開催回・くじ種別を永続化し、回切替時にその回固有の予算・戦略を復元
+  useEffect(() => {
+    if (loading) return;
+    savePersistedSelection(selectedRoundNo, lotteryType);
+  }, [loading, selectedRoundNo, lotteryType]);
+
+  useEffect(() => {
+    if (loading) return;
+    const settings = resolveRecordSettings(lotteryType, activeRound, activeGoal3);
+    setBudget(settings.budget);
+    setStrategy(settings.strategy);
+  }, [loading, selectedRoundNo, lotteryType, activeRound, activeGoal3]);
+
+  // 予算・戦略変更時に現在のレコードを再計算して保存（確定済み／ロック済み回は上書き禁止）
   const recomputeCurrentRound = useCallback(
     async (
       nextBudget: number,
@@ -171,7 +230,7 @@ export default function HomePage() {
       customCO?: number
     ) => {
       if (lotteryType === "goal3") {
-        if (!activeGoal3) return;
+        if (!activeGoal3 || isRoundLocked(activeGoal3)) return;
         const gOut = runGoal3PredictionEngine(
           activeGoal3.matches,
           nextBudget,
@@ -198,7 +257,7 @@ export default function HomePage() {
         return;
       }
 
-      if (!activeRound) return;
+      if (!activeRound || isRoundLocked(activeRound)) return;
       const baseMatches: MatchData[] =
         customMatches ||
         activeRound.matches.map((m) => ({
@@ -265,11 +324,6 @@ export default function HomePage() {
       return;
     }
     setLotteryType(type);
-    if (type === "goal3" || type === "mini_a" || type === "mini_b") {
-      setBudget(800);
-    } else {
-      setBudget(1600);
-    }
   };
 
   const handleRoundSelect = (nextRoundNo: number) => {
@@ -278,24 +332,43 @@ export default function HomePage() {
     const hasGoal3 = goal3Rounds.some((g) => g.roundNo === nextRoundNo);
     if (!hasToto && hasGoal3) {
       setLotteryType("goal3");
-      setBudget(800);
     } else if (lotteryType === "goal3" && !hasGoal3 && hasToto) {
       setLotteryType("toto");
-      setBudget(1600);
     }
   };
 
   const handleBudgetChange = (val: number) => {
+    if (isCurrentRoundLocked) {
+      setRetrainToast(
+        `第${selectedRoundNo}回は結果確定済みのため、過去の予想は変更できません（閲覧専用）。`
+      );
+      setTimeout(() => setRetrainToast(null), 3000);
+      return;
+    }
     setBudget(val);
     recomputeCurrentRound(val, strategy);
   };
 
   const handleStrategyChange = (st: StrategyStyle) => {
+    if (isCurrentRoundLocked) {
+      setRetrainToast(
+        `第${selectedRoundNo}回は結果確定済みのため、過去の予想は変更できません（閲覧専用）。`
+      );
+      setTimeout(() => setRetrainToast(null), 3000);
+      return;
+    }
     setStrategy(st);
     recomputeCurrentRound(budget, st);
   };
 
   const handleRetrain = async () => {
+    if (isCurrentRoundLocked) {
+      setRetrainToast(
+        `第${selectedRoundNo}回は結果確定済みのため、過去の予想は再計算できません（閲覧専用）。`
+      );
+      setTimeout(() => setRetrainToast(null), 3000);
+      return;
+    }
     await recomputeCurrentRound(budget, strategy);
     setRetrainToast(
       `過去${learningSummary.settledRoundsCount}回分の実績（xG重み ${(
@@ -309,6 +382,13 @@ export default function HomePage() {
 
   // 直前投票率のスクレイピング同期
   const handleSyncLiveVotes = async () => {
+    if (isCurrentRoundLocked) {
+      setRetrainToast(
+        `第${selectedRoundNo}回は結果確定済みのため、投票率同期による上書きはできません（閲覧専用）。`
+      );
+      setTimeout(() => setRetrainToast(null), 3000);
+      return;
+    }
     const res = await fetch(
       `/api/scrape?roundNo=${selectedRoundNo}&mode=votes`
     );
@@ -570,7 +650,7 @@ export default function HomePage() {
     matchIndex: number,
     updatedFeatures: MatchData["features"]
   ) => {
-    if (!activeRound) return;
+    if (!activeRound || isRoundLocked(activeRound)) return;
     const nextMatches: MatchData[] = activeRound.matches.map((m) =>
       m.matchIndex === matchIndex ? { ...m, features: updatedFeatures } : m
     );
@@ -583,6 +663,13 @@ export default function HomePage() {
     customModel?: string,
     customApiKey?: string
   ) => {
+    if (isCurrentRoundLocked) {
+      setRetrainToast(
+        `第${selectedRoundNo}回は結果確定済みのため、過去の予想はAI再生成できません（閲覧専用）。`
+      );
+      setTimeout(() => setRetrainToast(null), 3000);
+      return;
+    }
     const nextSeed = aiVariationSeed + 1;
     setAiVariationSeed(nextSeed);
     setRegeneratingTarget(
@@ -830,13 +917,116 @@ export default function HomePage() {
     }
   };
 
+  const handleToggleShowBaseline = () => {
+    setShowBaseline((prev) => {
+      const next = !prev;
+      if (!next) {
+        setSelectedModelForCopy("adaptive");
+      }
+      return next;
+    });
+  };
+
+  // 投票済み（購入済み）予想のスナップショット保存・ロック解除
+  const handleSavePurchasedPrediction = async () => {
+    if (lotteryType === "goal3") {
+      if (!activeGoal3 || activeGoal3.isSettled) return;
+      const lockedG3 = createPurchasedGoal3Snapshot(activeGoal3);
+      await saveGoal3Round(lockedG3);
+      setGoal3Rounds((prev) =>
+        prev.map((g) => (g.id === lockedG3.id ? lockedG3 : g))
+      );
+      setRetrainToast(
+        `第${selectedRoundNo}回 totoGOAL3 の予想を「投票済み（購入済み）」として確定保存・ロックしました（${lockedG3.purchasedPrediction?.mouths ?? 0}口）。`
+      );
+      setTimeout(() => setRetrainToast(null), 3500);
+      return;
+    }
+
+    if (!activeRound || activeRound.isSettled) return;
+    const lockedRound = createPurchasedSnapshot(activeRound);
+    await saveRound(lockedRound);
+    setRounds((prev) =>
+      prev.map((r) => (r.id === lockedRound.id ? lockedRound : r))
+    );
+    setRetrainToast(
+      `第${selectedRoundNo}回 ${activeRound.lotteryType.toUpperCase()} の予想を「投票済み（購入済み）」として確定保存・ロックしました（${lockedRound.purchasedPrediction?.mouths ?? 0}口）。`
+    );
+    setTimeout(() => setRetrainToast(null), 3500);
+  };
+
+  const handleCancelPurchasedPrediction = async () => {
+    if (lotteryType === "goal3") {
+      if (!activeGoal3 || activeGoal3.isSettled) return;
+      const unlockedG3 = cancelPurchasedGoal3Snapshot(activeGoal3);
+      await saveGoal3Round(unlockedG3);
+      setGoal3Rounds((prev) =>
+        prev.map((g) => (g.id === unlockedG3.id ? unlockedG3 : g))
+      );
+      setRetrainToast(
+        `第${selectedRoundNo}回 totoGOAL3 の投票済みロックを解除しました。`
+      );
+      setTimeout(() => setRetrainToast(null), 3000);
+      return;
+    }
+
+    if (!activeRound || activeRound.isSettled) return;
+    const unlockedRound = cancelPurchasedSnapshot(activeRound);
+    await saveRound(unlockedRound);
+    setRounds((prev) =>
+      prev.map((r) => (r.id === unlockedRound.id ? unlockedRound : r))
+    );
+    setRetrainToast(
+      `第${selectedRoundNo}回 ${activeRound.lotteryType.toUpperCase()} の投票済みロックを解除しました。`
+    );
+    setTimeout(() => setRetrainToast(null), 3000);
+  };
+
+  // 詳細テーブル上でのインタラクティブなマーク手動変更（シングル⇄ダブル⇄トリプル）
+  const handleToggleMatchMark = async (
+    matchIndex: number,
+    mark: Mark,
+    model: "adaptive" | "baseline"
+  ) => {
+    if (!activeRound) return;
+    if (isRoundLocked(activeRound)) {
+      setRetrainToast(
+        `第${selectedRoundNo}回は結果確定済みのため、過去の予想マークは変更できません（閲覧専用）。`
+      );
+      setTimeout(() => setRetrainToast(null), 3000);
+      return;
+    }
+
+    const updatedRound = applyManualMarkToggleToRound(
+      activeRound,
+      matchIndex,
+      mark,
+      model
+    );
+    await saveRound(updatedRound);
+    setRounds((prev) =>
+      prev.map((r) => (r.id === updatedRound.id ? updatedRound : r))
+    );
+    if (model === "adaptive") {
+      setBudget(updatedRound.budget);
+    }
+  };
+
   // totoGOAL3 マトリックスボタンのトグル操作
   const handleToggleGoal3ScorePick = async (
     matchIdxZero: number,
     side: "homeTeam" | "awayTeam",
     score: GoalScorePick
   ) => {
-    if (!activeGoal3) return;
+    if (!activeGoal3 || isRoundLocked(activeGoal3)) {
+      if (activeGoal3 && isRoundLocked(activeGoal3)) {
+        setRetrainToast(
+          `第${selectedRoundNo}回 totoGOAL3 は確定済みのため変更できません（閲覧専用）。`
+        );
+        setTimeout(() => setRetrainToast(null), 3000);
+      }
+      return;
+    }
     const clonedMatches = JSON.parse(
       JSON.stringify(activeGoal3.matches)
     ) as Goal3RoundRecord["matches"];
@@ -1052,11 +1242,85 @@ export default function HomePage() {
           </button>
         </div>
 
+        {(() => {
+          const currentSettled =
+            lotteryType === "goal3"
+              ? Boolean(activeGoal3?.isSettled)
+              : Boolean(activeRound?.isSettled);
+          const currentPurchased =
+            lotteryType === "goal3"
+              ? Boolean(activeGoal3?.isPurchased)
+              : Boolean(activeRound?.isPurchased);
+          const purchasedMouths =
+            lotteryType === "goal3"
+              ? activeGoal3?.purchasedPrediction?.mouths
+              : activeRound?.purchasedPrediction?.mouths;
+
+          if (currentSettled) {
+            return (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
+                <div className="flex items-center gap-2">
+                  <Lock className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                  <span>
+                    第{selectedRoundNo}回は結果確定済みのため、過去の予想内容・予算・戦略はロックされています（閲覧専用
+                    {currentPurchased ? " / 投票済み予想で答え合わせ済" : ""}）。
+                  </span>
+                </div>
+              </div>
+            );
+          }
+
+          if (currentPurchased) {
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-200">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                  <span>
+                    投票済み（購入済み）として保存・ロック中（
+                    {purchasedMouths ?? 0}口 /{" "}
+                    {((purchasedMouths ?? 0) * 100).toLocaleString()}円）。この内容で答え合わせと今後のAdaptive学習を行います。
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelPurchasedPrediction}
+                  className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 inline-flex items-center gap-1 font-medium transition shrink-0"
+                >
+                  <Unlock className="w-3 h-3" />
+                  <span>ロック解除して再編集</span>
+                </button>
+              </div>
+            );
+          }
+
+          if (activeRound || activeGoal3) {
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950/70 border border-slate-800 text-[11px] text-slate-300">
+                <span>
+                  買い目が決まったら「投票済み保存」を押すと内容がロックされ、その予想で答え合わせ・Adaptive学習が行われます。
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSavePurchasedPrediction}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1.5 shadow-sm transition shrink-0"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>投票済み（購入済み）として保存</span>
+                </button>
+              </div>
+            );
+          }
+
+          return null;
+        })()}
+
         {/* Secondary Row: Budget, Strategy, Sync & Retrain (Collapsible on mobile, always visible on lg) */}
         <div
           className={`${
             showAdvancedControls ? "grid" : "hidden lg:grid"
-          } grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 pt-2.5 border-t border-slate-800/80 items-center`}
+          } grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 pt-2.5 border-t border-slate-800/80 items-center ${
+            isCurrentRoundLocked ? "opacity-55" : ""
+          }`}
         >
           {/* Budget Slider */}
           <div>
@@ -1073,8 +1337,9 @@ export default function HomePage() {
               max={6400}
               step={200}
               value={budget}
+              disabled={isCurrentRoundLocked}
               onChange={(e) => handleBudgetChange(Number(e.target.value))}
-              className="w-full accent-indigo-500 cursor-pointer"
+              className="w-full accent-indigo-500 cursor-pointer disabled:cursor-not-allowed"
             />
           </div>
 
@@ -1091,8 +1356,9 @@ export default function HomePage() {
                 <button
                   key={st.id}
                   type="button"
+                  disabled={isCurrentRoundLocked}
                   onClick={() => handleStrategyChange(st.id)}
-                  className={`py-1.5 rounded text-xs font-semibold transition ${
+                  className={`py-1.5 rounded text-xs font-semibold transition disabled:cursor-not-allowed ${
                     strategy === st.id
                       ? "bg-indigo-600 text-white"
                       : "text-slate-400 hover:text-slate-200"
@@ -1107,8 +1373,9 @@ export default function HomePage() {
           {/* Live Vote Sync */}
           <button
             type="button"
+            disabled={isCurrentRoundLocked}
             onClick={handleSyncLiveVotes}
-            className="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30 text-xs font-semibold transition flex items-center justify-center gap-1.5"
+            className="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:hover:bg-slate-800 disabled:cursor-not-allowed text-sky-300 border border-sky-500/30 text-xs font-semibold transition flex items-center justify-center gap-1.5"
           >
             <CloudDownload className="w-3.5 h-3.5" />
             <span>最新投票率を同期</span>
@@ -1117,6 +1384,7 @@ export default function HomePage() {
           {/* Retrain Button */}
           <button
             type="button"
+            disabled={isCurrentRoundLocked}
             onClick={handleRetrain}
             className="w-full py-2 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-sm transition flex items-center justify-center gap-1.5"
           >
@@ -1153,10 +1421,16 @@ export default function HomePage() {
             selectedModelForCopy={selectedModelForCopy}
             onSelectModelForCopy={setSelectedModelForCopy}
             historicalAvgHits={historicalAvgHits}
+            showBaseline={showBaseline}
+            onToggleShowBaseline={handleToggleShowBaseline}
+            learningSummary={learningSummary}
           />
           <MatchAnalysisTable
             round={activeRound}
             selectedModelForCopy={selectedModelForCopy}
+            showBaseline={showBaseline}
+            isLocked={isCurrentRoundLocked}
+            onToggleMark={handleToggleMatchMark}
             onUpdateMatchFeature={handleUpdateMatchFeature}
             onRegenerateAiPredictions={handleRegenerateAiPredictions}
             regeneratingTarget={regeneratingTarget}

@@ -11,10 +11,18 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Mark, MatchData, RoundRecord } from "@/types/toto";
+import { formatKickoffCompact } from "@/lib/roundState";
 
 interface MatchAnalysisTableProps {
   round: RoundRecord;
   selectedModelForCopy: "baseline" | "adaptive";
+  showBaseline?: boolean;
+  isLocked?: boolean;
+  onToggleMark?: (
+    matchIndex: number,
+    mark: Mark,
+    model: "adaptive" | "baseline"
+  ) => void;
   onUpdateMatchFeature?: (
     matchIndex: number,
     updatedFeatures: MatchData["features"]
@@ -63,6 +71,8 @@ function VisualMarkSelector({
   variant,
   isDiffFromBaseline,
   alignRight = false,
+  interactive = false,
+  onToggle,
 }: {
   marks: Mark[];
   homeTeam: string;
@@ -70,6 +80,8 @@ function VisualMarkSelector({
   variant: "baseline" | "adaptive";
   isDiffFromBaseline?: boolean;
   alignRight?: boolean;
+  interactive?: boolean;
+  onToggle?: (mark: Mark) => void;
 }) {
   const slots: { mark: Mark; shortLabel: string }[] = [
     { mark: "1", shortLabel: "1" },
@@ -98,6 +110,27 @@ function VisualMarkSelector({
               : s.mark === "0"
               ? "bg-slate-200 text-slate-950 border-white"
               : "bg-cyan-400 text-slate-950 border-cyan-200";
+
+          if (interactive && onToggle) {
+            return (
+              <button
+                key={s.mark}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggle(s.mark);
+                }}
+                title={`${s.mark === "1" ? `${homeTeam}勝` : s.mark === "0" ? "引分" : `${awayTeam}勝`} を手動切替`}
+                className={`w-7 py-1 rounded flex items-center justify-center border text-xs leading-none transition cursor-pointer ${
+                  active
+                    ? `${activeClass} font-bold shadow-sm hover:brightness-110`
+                    : "bg-slate-900/40 text-slate-500 border-slate-800/70 opacity-45 hover:opacity-85 hover:border-slate-600"
+                }`}
+              >
+                <span className="font-mono">{s.shortLabel}</span>
+              </button>
+            );
+          }
 
           return (
             <div
@@ -206,6 +239,9 @@ function ProbabilityDistributionBar({
 export function MatchAnalysisTable({
   round,
   selectedModelForCopy,
+  showBaseline = false,
+  isLocked = false,
+  onToggleMark,
   onUpdateMatchFeature,
   onRegenerateAiPredictions,
   regeneratingTarget,
@@ -363,6 +399,9 @@ export function MatchAnalysisTable({
                         </span>
                         <span className="text-indigo-300">{m.awayTeam}</span>
                       </div>
+                      <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                        {formatKickoffCompact(m.matchDateTime)}
+                      </div>
                       <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                         {tag === "overpopular" && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold">
@@ -394,8 +433,19 @@ export function MatchAnalysisTable({
                       homeTeam={m.homeTeam}
                       awayTeam={m.awayTeam}
                       variant={selectedModelForCopy}
-                      isDiffFromBaseline={isAdaptive && isDiff}
+                      isDiffFromBaseline={showBaseline && isAdaptive && isDiff}
                       alignRight={true}
+                      interactive={Boolean(onToggleMark && !isLocked)}
+                      onToggle={
+                        onToggleMark && !isLocked
+                          ? (mk) =>
+                              onToggleMark(
+                                m.matchIndex,
+                                mk,
+                                selectedModelForCopy
+                              )
+                          : undefined
+                      }
                     />
                   </div>
                 </div>
@@ -431,6 +481,10 @@ export function MatchAnalysisTable({
                       <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
                         xG: {m.features.homeXg.toFixed(2)} -{" "}
                         {m.features.awayXg.toFixed(2)}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-emerald-300">
+                        被xGA: {m.features.homeXga.toFixed(2)} -{" "}
+                        {m.features.awayXga.toFixed(2)}
                       </span>
                       <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
                         Gap:{" "}
@@ -551,15 +605,17 @@ export function MatchAnalysisTable({
             <thead>
               <tr className="border-b border-slate-800 text-slate-400">
                 <th className="py-2 px-1.5 w-[34px]">枠</th>
-                <th className="py-2 px-2 w-[115px]">対戦カード</th>
-                <th className="py-2 px-2 w-[78px]">直近xG</th>
+                <th className="py-2 px-2 w-[132px]">対戦カード / 日時</th>
+                <th className="py-2 px-2 w-[112px]">xG / 被xGA</th>
                 <th className="py-2 px-2 w-[112px]">投票率 [1/0/2]</th>
                 <th className="py-2 px-2 w-[112px]">AI勝率 [1/0/2]</th>
-                <th className="py-2 px-2 w-[92px]">Edge / Gap</th>
-                <th className="py-2 px-2 w-[108px]">🔵 Baseline</th>
+                <th className="py-2 px-2 w-[88px]">Edge / Gap</th>
+                {showBaseline && (
+                  <th className="py-2 px-2 w-[104px]">🔵 Baseline</th>
+                )}
                 <th className="py-2 px-2 w-[108px]">🟣 Adaptive</th>
                 <th className="py-2 px-2">AI判定理由・自己学習補正</th>
-                {onUpdateMatchFeature && (
+                {onUpdateMatchFeature && !isLocked && (
                   <th className="py-2 px-1 w-[36px] text-center">調整</th>
                 )}
               </tr>
@@ -600,11 +656,16 @@ export function MatchAnalysisTable({
                           <span className="text-slate-500 font-normal">vs</span>{" "}
                           <span className="text-indigo-300">{m.awayTeam}</span>
                         </div>
+                        <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          {formatKickoffCompact(m.matchDateTime)}
+                        </div>
                       </td>
-                      <td className="py-2.5 px-2 font-mono text-slate-200">
-                        <div className="font-semibold">
-                          {m.features.homeXg.toFixed(2)}-
-                          {m.features.awayXg.toFixed(2)}
+                      <td className="py-2.5 px-2 font-mono text-[11px] leading-tight">
+                        <div className="font-semibold text-sky-200">
+                          xG {m.features.homeXg.toFixed(2)}-{m.features.awayXg.toFixed(2)}
+                        </div>
+                        <div className="text-emerald-300/90 mt-0.5">
+                          xGA {m.features.homeXga.toFixed(2)}-{m.features.awayXga.toFixed(2)}
                         </div>
                       </td>
                       <td className="py-2.5 px-2">
@@ -633,21 +694,37 @@ export function MatchAnalysisTable({
                           </span>
                         </span>
                       </td>
-                      <td className="py-2.5 px-2">
-                        <VisualMarkSelector
-                          marks={m.baseline.recommendedMarks}
-                          homeTeam={m.homeTeam}
-                          awayTeam={m.awayTeam}
-                          variant="baseline"
-                        />
-                      </td>
+                      {showBaseline && (
+                        <td className="py-2.5 px-2">
+                          <VisualMarkSelector
+                            marks={m.baseline.recommendedMarks}
+                            homeTeam={m.homeTeam}
+                            awayTeam={m.awayTeam}
+                            variant="baseline"
+                            interactive={Boolean(onToggleMark && !isLocked)}
+                            onToggle={
+                              onToggleMark && !isLocked
+                                ? (mk) =>
+                                    onToggleMark(m.matchIndex, mk, "baseline")
+                                : undefined
+                            }
+                          />
+                        </td>
+                      )}
                       <td className="py-2.5 px-2">
                         <VisualMarkSelector
                           marks={m.adaptive.recommendedMarks}
                           homeTeam={m.homeTeam}
                           awayTeam={m.awayTeam}
                           variant="adaptive"
-                          isDiffFromBaseline={isDiff}
+                          isDiffFromBaseline={showBaseline && isDiff}
+                          interactive={Boolean(onToggleMark && !isLocked)}
+                          onToggle={
+                            onToggleMark && !isLocked
+                              ? (mk) =>
+                                  onToggleMark(m.matchIndex, mk, "adaptive")
+                              : undefined
+                          }
                         />
                       </td>
                       <td className="py-2.5 px-2 text-xs text-slate-300 break-words leading-snug">
@@ -675,7 +752,7 @@ export function MatchAnalysisTable({
                           )}
                         </div>
                       </td>
-                      {onUpdateMatchFeature && (
+                      {onUpdateMatchFeature && !isLocked && (
                         <td className="py-2.5 px-1 text-center">
                           <button
                             type="button"
@@ -691,9 +768,9 @@ export function MatchAnalysisTable({
                       )}
                     </tr>
 
-                    {isEditing && onUpdateMatchFeature && (
+                    {isEditing && onUpdateMatchFeature && !isLocked && (
                       <tr className="bg-slate-950/90">
-                        <td colSpan={10} className="p-3">
+                        <td colSpan={showBaseline ? 10 : 9} className="p-3">
                           <div className="flex flex-wrap items-center gap-4 text-xs">
                             <span className="font-semibold text-indigo-300">
                               枠{m.matchIndex} ({m.homeTeam} vs {m.awayTeam})
