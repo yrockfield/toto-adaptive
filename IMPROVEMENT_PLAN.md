@@ -94,9 +94,9 @@
   - ライブ Gemini API 実行時とローカル合成推論フォールバック時の区別、およびAPIエラー原因（`fallbackReason`）をレスポンス・UI上で明確に把握可能にする
 
 ### 2.3 リファクタリング（保守性・テスタビリティ向上）
-- [ ] **`app/page.tsx`（約1,220行）の分割**: 状態管理・再計算ロジックをカスタムフックへ、画面セクションをサブコンポーネントへ分離
-- [x] **`app/api/ai-commentary/route.ts` の分割**: モデル定数・ローカル合成推論ロジックを `lib/ai/synthesizer.ts` へ抽出し単体テスト容易化
-- [ ] **`lib/totoOfficialScraper.ts`（約1,050行）の分割**: HTMLパース純粋関数（テスト対象）と外部HTTP取得処理（I/O層）を分離
+- [x] **`app/page.tsx` の分割**: 上部コントロールバー・投票済みロックUIを `components/RoundControlBar.tsx` へ分離
+- [x] **`app/api/ai-commentary/route.ts` の分割**: モデル定数・ローカル合成推論ロジックを `lib/ai/synthesizer.ts`、SDK呼び出しを `lib/ai/geminiClient.ts` へ抽出
+- [x] **`lib/totoOfficialScraper.ts` の分割**: HTMLパース純粋関数（`lib/scraper/parsers.ts`）と外部HTTP取得処理（I/O層）を分離し、フィクスチャ単体テストを追加
 
 ---
 
