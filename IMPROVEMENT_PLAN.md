@@ -110,7 +110,7 @@
 - [ ] **GCS バケット作成**（リージョン: `asia-northeast1` 東京）:
   - パブリックアクセス防止（完全非公開）・均一なバケットレベルアクセスを有効化
   - **オブジェクトバージョニングを ON**（誤操作時の世代ロールバック用）＋ ライフサイクルルール設定（例: 過去30世代または90日超の非現行バージョンを自動削除してコスト抑制）
-- [ ] **ストレージ抽象化 ＆ サーバー側 API 実装**（`app/api/storage/route.ts` + `@google-cloud/storage`）:
+- [x] **ストレージ抽象化 ＆ サーバー側 API 実装**（`app/api/storage/route.ts` + `@google-cloud/storage`）:
   - ブラウザから直接 GCS へアクセスせず、Cloud Run のサービスアカウント認証を用いて Route Handler 経由で安全に読み書きする
   - データ構造は既存の `exportDatabaseToJson()` 互換の JSON（`state.json`、必要に応じて将来的に開催回単位 `rounds/{id}.json` へ分割可能）として保存
   - **楽観的ロック（`ifGenerationMatch`）** を導入し、PC・スマホ間での同時保存によるサイレント上書きを防止
@@ -119,10 +119,10 @@
   - Cloud Run 専用サービスアカウントへ対象バケット限定の `roles/storage.objectAdmin` を付与
 
 #### アプリ・コンテナ準備
-- [ ] **ヘルスチェックエンドポイント追加**: `app/api/health/route.ts`（`GET /api/health` → `200 OK`）を作成し、Cloud Run の startup / liveness probe に対応
+- [x] **ヘルスチェックエンドポイント追加**: `app/api/health/route.ts`（`GET /api/health` → `200 OK`）を作成し、Cloud Run の startup / liveness probe に対応
 - [ ] **Dockerfile の Cloud Run 互換性確認**:
   - Cloud Run が注入する `PORT` 環境変数（デフォルト `8080`）で `node server.js` がリッスンすることを確認（固定 `ENV PORT=3000` が上書きされる挙動を検証）
-- [ ] **セキュリティヘッダー設定**: `next.config.mjs` に `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` 等を設定
+- [x] **セキュリティヘッダー設定**: `next.config.mjs` に `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` 等を設定
 
 #### GCP リソース構成・個人向けアクセス制御
 - [ ] **Artifact Registry**: コンテナイメージ保管用リポジトリ作成（`asia-northeast1`）
@@ -136,10 +136,10 @@
   - 第三者からのアクセス・GCS読み書き・Gemini API消費を防ぐため、**Identity-Aware Proxy (IAP)**（Googleアカウント認証）または **Cloud Run IAM 認証 / アプリ認証ミドルウェア** で保護
 
 #### CI/CD & 運用監視（GitHub Actions）
-- [ ] **GitHub Actions CI/CD パイプライン構築**:
+- [x] **GitHub Actions CI/CD パイプライン構築**:
   - **認証方式**: GCP Workload Identity Federation (WIF) によるキーレス認証（長期サービスアカウント鍵を発行しない）
   - **CI (`.github/workflows/ci.yml`)**: PR / push 時に `npm run lint` → `npm run typecheck` → `npm run test:coverage` を実行
-  - **CD (`.github/workflows/deploy.yml`)**: `main` マージ時（CI 通過後）に `Docker build & push (Artifact Registry)` → `Cloud Run deploy` を自動実行
+  - **CD (`.github/workflows/deploy.yml`)**: `main` マージ時（CI 通過後）に `Docker build & push (Artifact Registry)` → `Cloud Run deploy` を自動実行（手順書: `docs/gcp-deploy.md`）
 - [ ] **監視・コスト管理**:
   - Cloud Logging での構造化エラーログ出力（GCS 読み書きエラー・スクレイピング失敗・Gemini APIエラー検知）
   - GCP Billing Budget（予算アラート）の設定

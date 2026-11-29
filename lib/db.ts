@@ -34,6 +34,92 @@ export class TotoDatabase extends Dexie {
 
 export const db = new TotoDatabase();
 
+let cloudSyncEnabled: boolean | null = null;
+let lastCloudGeneration: string | undefined = undefined;
+let cloudPullDone = false;
+
+function canCallStorageApi(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.location?.origin === "string" &&
+    window.location.origin.startsWith("http") &&
+    typeof fetch === "function"
+  );
+}
+
+/**
+ * Cloud Storage (GCS) が有効な場合、クラウドの最新ステートを IndexedDB へ取り込む
+ */
+export async function syncFromCloudIfAvailable(): Promise<boolean> {
+  if (!canCallStorageApi() || cloudPullDone) return false;
+  cloudPullDone = true;
+  try {
+    const res = await fetch("/api/storage", { cache: "no-store" });
+    if (!res.ok) return false;
+    const data = await res.json();
+    cloudSyncEnabled = Boolean(data?.enabled);
+    if (!cloudSyncEnabled) return false;
+
+    lastCloudGeneration =
+      typeof data.generation === "string" ? data.generation : "0";
+
+    if (
+      data.exists &&
+      data.state &&
+      Array.isArray(data.state.rounds) &&
+      Array.isArray(data.state.goal3Rounds)
+    ) {
+      await db.transaction("rw", db.rounds, db.goal3Rounds, async () => {
+        if (data.state.rounds.length > 0) {
+          await db.rounds.bulkPut(data.state.rounds);
+        }
+        if (data.state.goal3Rounds.length > 0) {
+          await db.goal3Rounds.bulkPut(data.state.goal3Rounds);
+        }
+      });
+      return true;
+    }
+  } catch {
+    // オフライン・ローカル開発時は IndexedDB のみで継続
+  }
+  return false;
+}
+
+/**
+ * Cloud Storage (GCS) が有効な場合、現在の IndexedDB 全ステートを非同期で保存する
+ */
+export async function pushStateToCloud(): Promise<void> {
+  if (!canCallStorageApi() || cloudSyncEnabled === false) return;
+  try {
+    const [rounds, goal3Rounds] = await Promise.all([
+      db.rounds.toArray(),
+      db.goal3Rounds.toArray(),
+    ]);
+    const res = await fetch("/api/storage", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        expectedGeneration: lastCloudGeneration,
+        state: {
+          version: 2,
+          updatedAt: new Date().toISOString(),
+          rounds,
+          goal3Rounds,
+        },
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      cloudSyncEnabled = Boolean(data?.enabled);
+      if (typeof data?.generation === "string") {
+        lastCloudGeneration = data.generation;
+      }
+    }
+  } catch {
+    // クラウド同期失敗時もローカル IndexedDB は保全される
+  }
+}
+
 /**
  * 初回起動時および公式データバージョン更新時にシードデータを非破壊マージでIndexedDBへ投入
  * - 既に存在するレコード（ユーザー編集・確定結果・AI解説等）は上書き・削除しない
@@ -41,6 +127,7 @@ export const db = new TotoDatabase();
  */
 export async function ensureSeedData(): Promise<void> {
   if (typeof window === "undefined") return;
+  await syncFromCloudIfAvailable();
   const count = await db.rounds.count();
   const savedVersion = window.localStorage.getItem("toto_seed_data_version");
 
@@ -83,6 +170,7 @@ export async function getRoundById(
 
 export async function saveRound(record: RoundRecord): Promise<void> {
   await db.rounds.put(record);
+  void pushStateToCloud();
 }
 
 export async function getAllGoal3Rounds(): Promise<Goal3RoundRecord[]> {
@@ -97,6 +185,7 @@ export async function getGoal3RoundById(
 
 export async function saveGoal3Round(record: Goal3RoundRecord): Promise<void> {
   await db.goal3Rounds.put(record);
+  void pushStateToCloud();
 }
 
 /**
