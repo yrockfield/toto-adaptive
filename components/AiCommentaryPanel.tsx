@@ -23,6 +23,7 @@ interface AiCommentaryPanelProps {
   commonTotoRound?: RoundRecord;
   goal3Record?: Goal3RoundRecord;
   isGoal3Mode?: boolean;
+  isLocked?: boolean;
   learningSummary: AdaptiveLearningSummary;
   onRegenerateAiPredictions?: (
     targetMatchIndex?: number,
@@ -49,8 +50,8 @@ interface ModelOption {
 
 const DEFAULT_MODELS: ModelOption[] = [
   {
-    id: "gemini-3.8-flash",
-    label: "gemini-3.8-flash (推奨・高速＆高精度マルチモーダル推論)",
+    id: "gemini-4-hydrogen",
+    label: "gemini-4-hydrogen (最新標準・高速＆高精度バランス)",
   },
   {
     id: "gemini-4-argon",
@@ -71,6 +72,7 @@ export function AiCommentaryPanel({
   commonTotoRound,
   goal3Record,
   isGoal3Mode = false,
+  isLocked = false,
   learningSummary,
   onRegenerateAiPredictions,
   onSaveCommentary,
@@ -168,6 +170,7 @@ export function AiCommentaryPanel({
     if (dbCommentary) {
       setCommentary(dbCommentary);
       setProviderLabel(dbProvider || "保存済レポート");
+      setIsExpanded(true);
       return;
     }
 
@@ -180,6 +183,7 @@ export function AiCommentaryPanel({
           if (typeof parsed?.commentary === "string" && parsed.commentary) {
             setCommentary(parsed.commentary);
             setProviderLabel(parsed.provider || "保存済レポート");
+            setIsExpanded(true);
             return;
           }
         } catch {
@@ -325,9 +329,15 @@ export function AiCommentaryPanel({
                 onRegenerateAiPredictions(undefined, model, apiKey)
               }
               disabled={
-                regeneratingTarget !== null && regeneratingTarget !== undefined
+                isLocked ||
+                (regeneratingTarget !== null && regeneratingTarget !== undefined)
               }
-              className="px-2.5 py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 text-xs font-semibold inline-flex items-center gap-1 transition disabled:opacity-50"
+              title={
+                isLocked
+                  ? "投票済みまたは結果確定済みのためAI再生成できません"
+                  : undefined
+              }
+              className="px-2.5 py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 text-xs font-semibold inline-flex items-center gap-1 transition disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Wand2
                 className={`w-3.5 h-3.5 ${

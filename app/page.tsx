@@ -17,6 +17,7 @@ import {
   getAllRounds,
   saveGoal3Round,
   saveRound,
+  saveRoundsBatch,
 } from "@/lib/db";
 import {
   applyManualMarkToggleToRound,
@@ -656,7 +657,7 @@ export default function HomePage() {
   ) => {
     if (isCurrentRoundLocked) {
       setRetrainToast(
-        `第${selectedRoundNo}回は結果確定済みのため、過去の予想はAI再生成できません（閲覧専用）。`
+        `第${selectedRoundNo}回は投票済みまたは結果確定済みのため、AI再生成はできません（ロック中）。`
       );
       setTimeout(() => setRetrainToast(null), 3000);
       return;
@@ -1105,9 +1106,7 @@ export default function HomePage() {
         aiCommentaryUpdatedAt: now,
       }));
 
-      for (const rec of updatedRecords) {
-        await saveRound(rec);
-      }
+      await saveRoundsBatch(updatedRecords);
       setRounds((prev) =>
         prev.map((r) => {
           const found = updatedRecords.find((u) => u.id === r.id);
@@ -1171,6 +1170,7 @@ export default function HomePage() {
         <div className="space-y-4">
           <Goal3PredictionCard
             goal3Record={activeGoal3}
+            isLocked={isCurrentRoundLocked}
             onToggleScorePick={handleToggleGoal3ScorePick}
             onRegenerateAiPredictions={(targetTeamSlotIndex) =>
               handleRegenerateAiPredictions(targetTeamSlotIndex)
@@ -1180,6 +1180,7 @@ export default function HomePage() {
           <AiCommentaryPanel
             goal3Record={activeGoal3}
             isGoal3Mode={true}
+            isLocked={isCurrentRoundLocked}
             learningSummary={learningSummary}
             onRegenerateAiPredictions={handleRegenerateAiPredictions}
             onSaveCommentary={handleSaveCommentary}
@@ -1210,6 +1211,7 @@ export default function HomePage() {
           <AiCommentaryPanel
             round={activeRound}
             commonTotoRound={commonTotoRound}
+            isLocked={isCurrentRoundLocked}
             learningSummary={learningSummary}
             onRegenerateAiPredictions={handleRegenerateAiPredictions}
             onSaveCommentary={handleSaveCommentary}

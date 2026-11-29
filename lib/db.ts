@@ -38,6 +38,8 @@ export const db = new TotoDatabase();
 let cloudSyncEnabled: boolean | null = null;
 let lastCloudGeneration: string | undefined = undefined;
 let cloudPullDone = false;
+let cloudPushInFlight = false;
+let cloudPushPending = false;
 
 function canCallStorageApi(): boolean {
   return (
@@ -87,37 +89,49 @@ export async function syncFromCloudIfAvailable(): Promise<boolean> {
 }
 
 /**
- * Cloud Storage (GCS) が有効な場合、現在の IndexedDB 全ステートを非同期で保存する
+ * Cloud Storage (GCS) が有効な場合、現在の IndexedDB 全ステートを直列キューで保存する
+ * （連続保存時の並列PUTによる 409 Conflict を防止）
  */
 export async function pushStateToCloud(): Promise<void> {
   if (!canCallStorageApi() || cloudSyncEnabled === false) return;
+  if (cloudPushInFlight) {
+    cloudPushPending = true;
+    return;
+  }
+
+  cloudPushInFlight = true;
   try {
-    const [rounds, goal3Rounds] = await Promise.all([
-      db.rounds.toArray(),
-      db.goal3Rounds.toArray(),
-    ]);
-    const res = await fetch("/api/storage", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        expectedGeneration: lastCloudGeneration,
-        state: {
-          version: 2,
-          updatedAt: new Date().toISOString(),
-          rounds,
-          goal3Rounds,
-        },
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      cloudSyncEnabled = Boolean(data?.enabled);
-      if (typeof data?.generation === "string") {
-        lastCloudGeneration = data.generation;
+    do {
+      cloudPushPending = false;
+      const [rounds, goal3Rounds] = await Promise.all([
+        db.rounds.toArray(),
+        db.goal3Rounds.toArray(),
+      ]);
+      const res = await fetch("/api/storage", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expectedGeneration: lastCloudGeneration,
+          state: {
+            version: 2,
+            updatedAt: new Date().toISOString(),
+            rounds,
+            goal3Rounds,
+          },
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        cloudSyncEnabled = Boolean(data?.enabled);
+        if (typeof data?.generation === "string") {
+          lastCloudGeneration = data.generation;
+        }
       }
-    }
+    } while (cloudPushPending && cloudSyncEnabled !== false);
   } catch {
     // クラウド同期失敗時もローカル IndexedDB は保全される
+  } finally {
+    cloudPushInFlight = false;
   }
 }
 
@@ -171,6 +185,12 @@ export async function getRoundById(
 
 export async function saveRound(record: RoundRecord): Promise<void> {
   await db.rounds.put(record);
+  void pushStateToCloud();
+}
+
+export async function saveRoundsBatch(records: RoundRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  await db.rounds.bulkPut(records);
   void pushStateToCloud();
 }
 

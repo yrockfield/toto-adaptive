@@ -13,6 +13,7 @@ import { Goal3RoundRecord, Goal3TeamData, GoalScorePick } from "@/types/toto";
 
 interface Goal3PredictionCardProps {
   goal3Record: Goal3RoundRecord;
+  isLocked?: boolean;
   onToggleScorePick: (
     matchIdx: number,
     side: "homeTeam" | "awayTeam",
@@ -32,6 +33,7 @@ function formatYenCompact(amount: number): string {
 
 export function Goal3PredictionCard({
   goal3Record,
+  isLocked = false,
   onToggleScorePick,
   onRegenerateAiPredictions,
   regeneratingTarget,
@@ -333,9 +335,15 @@ export function Goal3PredictionCard({
               type="button"
               onClick={() => onRegenerateAiPredictions(undefined)}
               disabled={
-                regeneratingTarget !== null && regeneratingTarget !== undefined
+                isLocked ||
+                (regeneratingTarget !== null && regeneratingTarget !== undefined)
               }
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 transition inline-flex items-center gap-1 disabled:opacity-50"
+              title={
+                isLocked
+                  ? "投票済みまたは結果確定済みのためAI再生成できません"
+                  : undefined
+              }
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 transition inline-flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Wand2
                 className={`w-3.5 h-3.5 ${
@@ -382,10 +390,16 @@ export function Goal3PredictionCard({
                       type="button"
                       onClick={() => onRegenerateAiPredictions(idx + 1)}
                       disabled={
-                        regeneratingTarget !== null &&
-                        regeneratingTarget !== undefined
+                        isLocked ||
+                        (regeneratingTarget !== null &&
+                          regeneratingTarget !== undefined)
                       }
-                      className="px-2 py-0.5 rounded bg-purple-950/70 hover:bg-purple-800/70 text-[11px] font-semibold text-purple-200 border border-purple-500/40 inline-flex items-center gap-1 transition disabled:opacity-50 shrink-0"
+                      title={
+                        isLocked
+                          ? "投票済みまたは結果確定済みのためAI再生成できません"
+                          : undefined
+                      }
+                      className="px-2 py-0.5 rounded bg-purple-950/70 hover:bg-purple-800/70 text-[11px] font-semibold text-purple-200 border border-purple-500/40 inline-flex items-center gap-1 transition disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                     >
                       <RefreshCw
                         className={`w-2.5 h-2.5 ${
