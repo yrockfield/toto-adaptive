@@ -1,8 +1,38 @@
-# Google Cloud Run + Cloud Storage (GCS) デプロイ手順（個人利用専用）
+# Google Cloud Run + Cloud Storage (GCS) デプロイ手順＆構築済みリソース一覧（個人利用専用）
 
-本ドキュメントは、`totoEdge AI` を Google Cloud（Cloud Run + Cloud Storage + Secret Manager）へデプロイし、GitHub Actions（Workload Identity Federation）で自動デプロイするための初期セットアップ手順です。
+本ドキュメントは、`totoEdge AI` の Google Cloud（Cloud Run + Cloud Storage + Secret Manager）構築済みリソース一覧と、GitHub Actions（Workload Identity Federation）による自動デプロイ設定・運用コマンドをまとめたものです。
 
-## 1. 前提変数（環境に合わせて置換）
+## 0. 構築済み GCP リソース一覧（プロジェクト: `toto-adaptive`）
+
+| 項目 | リソース名 / 値 | 備考 |
+| :--- | :--- | :--- |
+| **GCP Project ID** | `toto-adaptive` | Project Number: `746369967376` |
+| **リージョン** | `asia-northeast1` (東京) | |
+| **Cloud Run サービス** | `toto-edge-ai` | min `0` / max `3` / timeout `120s` |
+| **本番 URL** | https://toto-edge-ai-746369967376.asia-northeast1.run.app | アプリ側パスフレーズ認証で保護 |
+| **Cloud Storage (GCS)** | `gs://toto-adaptive-toto-edge-data` | 完全非公開・均一アクセス・バージョニング ON（オブジェクト: `toto-edge/state.json`） |
+| **Artifact Registry** | `asia-northeast1-docker.pkg.dev/toto-adaptive/toto-edge` | Docker イメージ保管 |
+| **Secret Manager** | `APP_ACCESS_PASSPHRASE` / `GEMINI_API_KEY` | 値は Secret Manager 管理（リポジトリ非保存） |
+| **Runtime SA** | `toto-edge-runtime@toto-adaptive.iam.gserviceaccount.com` | 対象 GCS バケット `objectAdmin` ＋ 2シークレット `secretAccessor` のみ |
+| **Deploy SA** | `toto-edge-deploy@toto-adaptive.iam.gserviceaccount.com` | `artifactregistry.writer`, `run.admin`, Runtime SA への `serviceAccountUser` |
+| **WIF Pool / Provider** | `github-pool` / `github-provider` | `yrockfield/toto-adaptive` リポジトリ限定 |
+| **WIF Provider リソース名** | `projects/746369967376/locations/global/workloadIdentityPools/github-pool/providers/github-provider` | GitHub Actions キーレス認証用 |
+
+### シークレット更新コマンド（運用用）
+
+```bash
+# アクセスパスフレーズを変更する
+printf '%s' "新しいパスフレーズ" | \
+  gcloud secrets versions add APP_ACCESS_PASSPHRASE --data-file=- --project=toto-adaptive
+
+# サーバー側 Gemini API キーを登録・更新する
+printf '%s' "YOUR_GEMINI_API_KEY" | \
+  gcloud secrets versions add GEMINI_API_KEY --data-file=- --project=toto-adaptive
+```
+
+---
+
+## 1. 前提変数（再構築・再現用）
 
 ```bash
 export PROJECT_ID="your-gcp-project-id"
@@ -70,25 +100,18 @@ gcloud secrets add-iam-policy-binding GEMINI_API_KEY \
 
 ## 6. GitHub Actions 用 Workload Identity Federation (WIF) 設定
 
-GitHub リポジトリの **Settings → Secrets and variables → Actions → Variables** に以下を登録すると、`.github/workflows/deploy.yml` が `main` マージ時に自動実行されます。
+GitHub リポジトリの **Settings → Secrets and variables → Actions → Variables タブ → Repository variables**（Environment variables ではなく **Repository variables**）に以下を登録すると、`.github/workflows/deploy.yml` が `main` マージ時に自動実行されます。
 
-| GitHub Repository Variable | 内容 |
+| Repository Variable Name | 設定値 |
 | :--- | :--- |
-| `GCP_PROJECT_ID` | GCP プロジェクト ID |
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | WIF プロバイダーのフルリソース名 |
-| `GCP_DEPLOY_SERVICE_ACCOUNT` | デプロイ用サービスアカウントメール |
-| `GCP_RUNTIME_SERVICE_ACCOUNT` | `toto-edge-runtime@<PROJECT_ID>.iam.gserviceaccount.com` |
-| `GCS_BUCKET_NAME` | 作成した GCS バケット名 |
-| `ARTIFACT_REGISTRY_REPO` | `toto-edge`（省略可） |
+| `GCP_PROJECT_ID` | `toto-adaptive` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/746369967376/locations/global/workloadIdentityPools/github-pool/providers/github-provider` |
+| `GCP_DEPLOY_SERVICE_ACCOUNT` | `toto-edge-deploy@toto-adaptive.iam.gserviceaccount.com` |
+| `GCP_RUNTIME_SERVICE_ACCOUNT` | `toto-edge-runtime@toto-adaptive.iam.gserviceaccount.com` |
+| `GCS_BUCKET_NAME` | `toto-adaptive-toto-edge-data` |
+| `ARTIFACT_REGISTRY_REPO` | `toto-edge` |
 
 ## 7. 個人利用向けアクセス制御
 
-第三者からのアクセスを遮断するため、Cloud Run サービスは `--no-allow-unauthenticated`（IAM 認証必須）または Identity-Aware Proxy (IAP) の背後で公開してください。
-
-```bash
-# 自分の Google アカウントのみに Cloud Run 起動権限を付与する例
-gcloud run services add-iam-policy-binding "$SERVICE_NAME" \
-  --region="$REGION" \
-  --member="user:your-email@gmail.com" \
-  --role="roles/run.invoker"
-```
+スマホ・PC 両方から追加コスト 0 円で利用できるよう、Cloud Run 自体は公開 URL（`--allow-unauthenticated`）とし、Next.js Middleware（`middleware.ts` + `/login` + `/api/auth`）による **パスフレーズ認証（HttpOnly Cookie）** で保護しています。
+※パスフレーズ本体は Secret Manager（`APP_ACCESS_PASSPHRASE`）で管理しています。
