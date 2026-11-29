@@ -21,6 +21,9 @@ next-env.d.ts
 coverage/
 test-results/
 
+# Local user backup snapshots
+toto-edge-ai-backup-*.json
+
 # Logs
 logs/
 *.log
@@ -37,3 +40,6 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 .vercel
+
+# export data
+export/

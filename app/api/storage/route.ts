@@ -6,6 +6,7 @@ import {
   readStateFromGcs,
   writeStateToGcs,
 } from "@/lib/storage/gcs";
+import { logStructured } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,11 @@ export async function GET() {
       ...result,
     });
   } catch (err) {
-    console.error("[/api/storage GET] GCS read failed:", err);
+    logStructured("ERROR", "GCS state read failed", {
+      route: "/api/storage",
+      method: "GET",
+      error: String(err),
+    });
     return NextResponse.json(
       { ok: false, enabled: true, error: "クラウドストレージからの読み込みに失敗しました。" },
       { status: 500 }
@@ -95,7 +100,11 @@ export async function PUT(req: NextRequest) {
         { status: 409 }
       );
     }
-    console.error("[/api/storage PUT] GCS write failed:", err);
+    logStructured("ERROR", "GCS state write failed", {
+      route: "/api/storage",
+      method: "PUT",
+      error: String(err),
+    });
     return NextResponse.json(
       { ok: false, enabled: true, error: "クラウドストレージへの保存に失敗しました。" },
       { status: 500 }

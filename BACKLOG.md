@@ -1,8 +1,16 @@
 # プロダクトバックログ (Product Backlog)
 
-## 1. 詳細テーブル上でのインタラクティブなマーク手動変更（toto / mini toto） [優先度: 中 / Step 1 保留分]
+## 1. 定期自動スクレイピング ＆ GCS 自動更新 [優先度: 低 / クラウド Phase 2]
 * **概要**:
-  * `components/MatchAnalysisTable.tsx` の各試合の予想欄にある3枠ボックス（`[1] [0] [2]`）を直接クリックし、AI推奨マークに対してユーザー自身が手動でマークをON/OFF（シングル⇄ダブル⇄トリプル）微調整できる機能。
-* **期待される動作**:
-  * クリックするたびに `baselineCombinations` / `adaptiveCombinations` を再展開し、購入口数・必要予算・想定1等配当レンジ（min / median / max）・下部ワンクリックコピー欄のテキストをリアルタイムに再計算して IndexedDB に保存する。
+  * Cloud Scheduler → Cloud Run（または Cloud Run Jobs）により、公式サイトで公開中の未来開催回・最新投票率・確定結果を定期自動取得し、GCS（`gs://toto-adaptive-toto-edge-data`）へ自動反映するバッチ処理。
+* **備考**:
+  * アプリを開かなくても最新状態を維持したくなったタイミングで着手する。
 
+## 2. GCS ファイル粒度の開催回単位分割 [優先度: 低 / クラウド Phase 2]
+* **概要**:
+  * データ量が増加した際、現在の `toto-edge/state.json` 単一ファイル構成から開催回単位（`rounds/{id}.json` + `goal3/{id}.json`）へ分割し、読み書きサイズと競合リスクをさらに低減する。
+
+---
+
+## 完了済みアーカイブ
+* ~~詳細テーブル上でのインタラクティブなマーク手動変更（toto / mini toto）~~ → 実装完了（`c7c8219`）

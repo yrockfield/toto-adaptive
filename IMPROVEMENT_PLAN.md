@@ -140,14 +140,14 @@
   - **認証方式**: GCP Workload Identity Federation (WIF) によるキーレス認証（長期サービスアカウント鍵を発行しない）
   - **CI (`.github/workflows/ci.yml`)**: PR / push 時に `npm run lint` → `npm run typecheck` → `npm run test:coverage` を実行
   - **CD (`.github/workflows/deploy.yml`)**: `main` マージ時（CI 通過後）に `Docker build & push (Artifact Registry)` → `Cloud Run deploy` を自動実行（手順書: `docs/gcp-deploy.md`）
-- [ ] **監視・コスト管理**:
-  - Cloud Logging での構造化エラーログ出力（GCS 読み書きエラー・スクレイピング失敗・Gemini APIエラー検知）
-  - GCP Billing Budget（予算アラート）の設定
+- [x] **監視・コスト管理**:
+  - Cloud Logging 互換の構造化エラーログヘルパー（`lib/logger.ts`）を追加し、`/api/storage` へ適用
+  - GCS バケットへライフサイクルルール（最新30世代超または90日超の非現行バージョン自動削除）を設定
+  - GCP Billing Budget（`toto-adaptive` 対象・月額 1,000円 / 50%・90%・100% 閾値アラート）を設定
 
-### 3.2 Phase 2: 自動化拡張（将来オプション）
-
-- [ ] **定期自動スクレイピング ＆ GCS 自動更新**: Cloud Scheduler → Cloud Run（または Cloud Run Jobs）により、最新の開催回・投票率・確定結果を定期取得して GCS へ自動反映
-- [ ] **ファイル粒度の分割（必要時）**: データ量が増えた場合、`state.json` 単一ファイルから開催回単位（`rounds/{id}.json` + `goal3/{id}.json`）へ移行
+### 3.2 Phase 2: 自動化拡張（`BACKLOG.md` へ移管・後回し）
+- [ ] **定期自動スクレイピング ＆ GCS 自動更新** → `BACKLOG.md` 管理
+- [ ] **ファイル粒度の分割（必要時）** → `BACKLOG.md` 管理
 
 ---
 
