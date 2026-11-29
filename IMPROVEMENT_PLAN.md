@@ -90,12 +90,12 @@
 ### 2.2 AI解説・推論機能の高度化
 - [ ] **Google公式SDK (`@google/genai`) 移行の検討**
   - `app/api/ai-commentary/route.ts` の生 `fetch` 実装を整理し、Structured Outputs により JSON パースエラー率を低減
-- [ ] **フォールバック・エラー状態のUI可視化**
-  - ライブ Gemini API 実行時とローカル合成推論フォールバック時の区別、およびAPIエラー原因をUI上で明確に表示
+- [x] **フォールバック・エラー状態の可視化**
+  - ライブ Gemini API 実行時とローカル合成推論フォールバック時の区別、およびAPIエラー原因（`fallbackReason`）をレスポンス・UI上で明確に把握可能にする
 
 ### 2.3 リファクタリング（保守性・テスタビリティ向上）
 - [ ] **`app/page.tsx`（約1,220行）の分割**: 状態管理・再計算ロジックをカスタムフックへ、画面セクションをサブコンポーネントへ分離
-- [ ] **`app/api/ai-commentary/route.ts`（約1,090行）の分割**: プロンプト生成・ローカル合成推論ロジックを `lib/ai/` 配下へ抽出し単体テスト容易化
+- [x] **`app/api/ai-commentary/route.ts` の分割**: モデル定数・ローカル合成推論ロジックを `lib/ai/synthesizer.ts` へ抽出し単体テスト容易化
 - [ ] **`lib/totoOfficialScraper.ts`（約1,050行）の分割**: HTMLパース純粋関数（テスト対象）と外部HTTP取得処理（I/O層）を分離
 
 ---

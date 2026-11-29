@@ -18,6 +18,7 @@ import {
   runGoal3PredictionEngine,
 } from "./engines/adaptive";
 import { runBaselineEngine } from "./engines/baseline";
+import { parseAndValidateBackupJson } from "./validation/backup";
 
 export class TotoDatabase extends Dexie {
   rounds!: Table<RoundRecord, string>;
@@ -208,19 +209,13 @@ export async function exportDatabaseToJson(): Promise<string> {
 }
 
 /**
- * バックアップJSON文字列からIndexedDBへインポート・復元
+ * バックアップJSON文字列をスキーマ検証したうえでIndexedDBへインポート・復元
  */
 export async function importDatabaseFromJson(jsonText: string): Promise<{
   roundsCount: number;
   goal3Count: number;
 }> {
-  const parsed = JSON.parse(jsonText);
-  const rounds: RoundRecord[] = Array.isArray(parsed.rounds)
-    ? parsed.rounds
-    : [];
-  const goal3Rounds: Goal3RoundRecord[] = Array.isArray(parsed.goal3Rounds)
-    ? parsed.goal3Rounds
-    : [];
+  const { rounds, goal3Rounds } = parseAndValidateBackupJson(jsonText);
 
   await db.transaction("rw", db.rounds, db.goal3Rounds, async () => {
     await db.rounds.clear();
@@ -228,6 +223,8 @@ export async function importDatabaseFromJson(jsonText: string): Promise<{
     if (rounds.length > 0) await db.rounds.bulkPut(rounds);
     if (goal3Rounds.length > 0) await db.goal3Rounds.bulkPut(goal3Rounds);
   });
+
+  void pushStateToCloud();
 
   return {
     roundsCount: rounds.length,
