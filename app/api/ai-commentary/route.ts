@@ -13,9 +13,11 @@ import {
   synthesizeAiGoal3TeamPrediction,
   synthesizeAiMatchPrediction,
 } from "@/lib/ai/synthesizer";
+import { callGeminiTextWithSdk } from "@/lib/ai/geminiClient";
+import { logStructured } from "@/lib/logger";
 
 /**
- * Gemini API 呼び出しヘルパー (Interactions API v1beta/interactions および v1beta/models 対応)
+ * Gemini API 呼び出しヘルパー（公式 @google/genai SDK 経由）
  */
 async function callGeminiText(
   apiKey: string,
@@ -23,93 +25,15 @@ async function callGeminiText(
   prompt: string,
   expectJson: boolean = false
 ): Promise<{ ok: boolean; text?: string; error?: string }> {
-  // 1. まず Interactions API (v1beta/interactions) を試行 (APIキーはURLではなく x-goog-api-key ヘッダーで送信)
-  try {
-    const interactionsUrl =
-      "https://generativelanguage.googleapis.com/v1beta/interactions";
-    const interactionPayload: Record<string, unknown> = {
+  const res = await callGeminiTextWithSdk(apiKey, modelName, prompt, expectJson);
+  if (!res.ok) {
+    logStructured("WARNING", "Gemini API call failed, falling back", {
       model: modelName,
-      input: prompt,
-      store: false,
-    };
-    if (expectJson) {
-      interactionPayload.response_format = {
-        type: "text",
-        mime_type: "application/json",
-      };
-    }
-
-    const intRes = await fetch(interactionsUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify(interactionPayload),
+      expectJson,
+      error: res.error,
     });
-
-    if (intRes.ok) {
-      const intJson = await intRes.json();
-      if (typeof intJson?.output_text === "string" && intJson.output_text) {
-        return { ok: true, text: intJson.output_text };
-      }
-      // steps から model_output の text を抽出
-      if (Array.isArray(intJson?.steps)) {
-        const texts: string[] = [];
-        for (const step of intJson.steps) {
-          if (step?.type === "model_output" && Array.isArray(step.content)) {
-            for (const part of step.content) {
-              if (part?.type === "text" && part.text) {
-                texts.push(part.text);
-              }
-            }
-          }
-        }
-        if (texts.length > 0) {
-          return { ok: true, text: texts.join("\n") };
-        }
-      }
-    }
-  } catch {
-    // Interactions エンドポイント非対応時は generateContent へフォールバック
   }
-
-  // 2. Classic v1beta/models/{model}:generateContent エンドポイント (x-goog-api-key ヘッダー使用)
-  try {
-    const genUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
-    const generationConfig: Record<string, unknown> = {
-      temperature: 0.45,
-      maxOutputTokens: 1800,
-    };
-    if (expectJson) {
-      generationConfig.responseMimeType = "application/json";
-    }
-
-    const response = await fetch(genUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig,
-      }),
-    });
-
-    if (response.ok) {
-      const json = await response.json();
-      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (text) return { ok: true, text };
-    }
-    const errBody = await response.text().catch(() => "");
-    return {
-      ok: false,
-      error: `HTTP ${response.status}: ${errBody.slice(0, 180)}`,
-    };
-  } catch (err) {
-    return { ok: false, error: String(err) };
-  }
+  return res;
 }
 
 /**

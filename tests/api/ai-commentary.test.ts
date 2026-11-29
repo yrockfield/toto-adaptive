@@ -135,12 +135,15 @@ describe("/api/ai-commentary", () => {
 
     // Every outbound fetch call must never include API key in URL query params
     expect(fetchMock).toHaveBeenCalled();
-    for (const [url, init] of fetchMock.mock.calls) {
-      expect(String(url)).not.toContain("key=");
-      expect(String(url)).not.toContain("secret-post-key");
-      expect((init as RequestInit)?.headers).toMatchObject({
-        "x-goog-api-key": "secret-post-key",
-      });
+    for (const [input, init] of fetchMock.mock.calls) {
+      const reqUrl = input instanceof Request ? input.url : String(input);
+      const reqHeaders =
+        input instanceof Request
+          ? input.headers
+          : new Headers((init as RequestInit)?.headers);
+      expect(reqUrl).not.toContain("key=");
+      expect(reqUrl).not.toContain("secret-post-key");
+      expect(reqHeaders.get("x-goog-api-key")).toBe("secret-post-key");
     }
   });
 

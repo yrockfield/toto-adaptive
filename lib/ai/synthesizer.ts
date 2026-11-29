@@ -24,8 +24,12 @@ export const DEFAULT_LATEST_GEMINI_MODELS: GeminiModelOption[] = [
     label: "gemini-4-argon (最新最上位・深層戦術＆クオンツ推論)",
   },
   {
-    id: "gemini-3.8-flash",
-    label: "gemini-3.8-flash (最新標準・高速＆高精度バランス)",
+    id: "gemini-4-hydrogen",
+    label: "gemini-4-hydrogen (最新標準・高速＆高精度バランス)",
+  },
+  {
+    id: "gemini-4-neon",
+    label: "gemini-4-neon (高速フロンティア推論)",
   },
   {
     id: "gemini-3.5-flash-lite",
@@ -34,14 +38,6 @@ export const DEFAULT_LATEST_GEMINI_MODELS: GeminiModelOption[] = [
   {
     id: "gemini-3.1-flash-lite",
     label: "gemini-3.1-flash-lite (超高速・軽量レスポンス)",
-  },
-  {
-    id: "gemini-3.1-pro-preview",
-    label: "gemini-3.1-pro-preview (Gemini 3.1 Pro Preview)",
-  },
-  {
-    id: "gemini-3-flash-preview",
-    label: "gemini-3-flash-preview (Gemini 3 Flash Preview)",
   },
 ];
 

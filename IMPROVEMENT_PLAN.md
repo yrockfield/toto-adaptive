@@ -88,8 +88,8 @@
   - xG / 被xGA 特徴量の手動編集・外部データ取り込みUXの改善
 
 ### 2.2 AI解説・推論機能の高度化
-- [ ] **Google公式SDK (`@google/genai`) 移行の検討**
-  - `app/api/ai-commentary/route.ts` の生 `fetch` 実装を整理し、Structured Outputs により JSON パースエラー率を低減
+- [x] **Google公式SDK (`@google/genai`) 移行**
+  - `lib/ai/geminiClient.ts` を新設し、`app/api/ai-commentary/route.ts` の生 `fetch` 実装を公式 `@google/genai` SDK（Interactions API 優先 + `models.generateContent` フォールバック）へ移行
 - [x] **フォールバック・エラー状態の可視化**
   - ライブ Gemini API 実行時とローカル合成推論フォールバック時の区別、およびAPIエラー原因（`fallbackReason`）をレスポンス・UI上で明確に把握可能にする
 
