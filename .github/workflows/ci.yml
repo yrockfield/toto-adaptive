@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality:
+    name: Lint, Typecheck & Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests with coverage
+        run: |
+          npx vitest run --coverage \
+            --reporter=default \
+            --reporter=junit --outputFile.junit=test-results/junit.xml \
+            --reporter=json --outputFile.json=test-results/results.json
+
+      - name: Write test & coverage summary
+        if: always()
+        run: |
+          node - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          const fs = require("node:fs");
+
+          console.log("## Unit Test & Coverage Summary\n");
+
+          if (fs.existsSync("test-results/results.json")) {
+            const res = JSON.parse(fs.readFileSync("test-results/results.json", "utf8"));
+            const status = res.success ? "PASS" : "FAIL";
+            console.log(`- **Status**: ${status}`);
+            console.log(`- **Test Suites**: ${res.numPassedTestSuites} / ${res.numTotalTestSuites} passed`);
+            console.log(`- **Tests**: ${res.numPassedTests} / ${res.numTotalTests} passed (${res.numFailedTests} failed)\n`);
+          }
+
+          if (fs.existsSync("coverage/coverage-summary.json")) {
+            const cov = JSON.parse(fs.readFileSync("coverage/coverage-summary.json", "utf8"));
+            const t = cov.total;
+            console.log("| Metric | Covered | Total | % |");
+            console.log("| :--- | ---: | ---: | ---: |");
+            for (const [label, key] of [
+              ["Statements", "statements"],
+              ["Branches", "branches"],
+              ["Functions", "functions"],
+              ["Lines", "lines"],
+            ]) {
+              const m = t[key];
+              console.log(`| ${label} | ${m.covered} | ${m.total} | ${m.pct}% |`);
+            }
+          }
+          EOF
+
+      - name: Upload test results & coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-and-coverage-reports
+          path: |
+            coverage/
+            test-results/
+          retention-days: 90
+          if-no-files-found: warn
