@@ -62,6 +62,7 @@ export function DataFetchModal({
   >([2, 4, 5]);
   const [rawText, setRawText] = useState<string>(SAMPLE_CSV_1672);
   const [loading, setLoading] = useState<boolean>(false);
+  const [batchLoading, setBatchLoading] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [quickRounds, setQuickRounds] = useState<
@@ -107,6 +108,59 @@ export function DataFetchModal({
       setGoal3Matches(
         buildGoal3MatchesForRound(roundNo, previewMatches, nextIndices)
       );
+    }
+  };
+
+  const handleBatchFetchFutureRounds = async () => {
+    setBatchLoading(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/scrape?mode=future_all");
+      const data = await res.json();
+      if (!res.ok || !data?.ok || !Array.isArray(data.rounds) || data.rounds.length === 0) {
+        setErrorMsg(
+          data?.error || "現在公開されている未来の開催回を取得できませんでした。"
+        );
+        return;
+      }
+
+      const registeredNos: number[] = [];
+      for (const item of data.rounds) {
+        const fetchedMatches: MatchData[] = Array.isArray(item.matches)
+          ? item.matches
+          : [];
+        const g3Matches:
+          | [Goal3MatchData, Goal3MatchData, Goal3MatchData]
+          | undefined =
+          item.goal3Matches ||
+          (fetchedMatches.length >= 3
+            ? buildGoal3MatchesForRound(item.roundNo, fetchedMatches)
+            : undefined);
+
+        await onRegisterNewRound({
+          roundNo: item.roundNo,
+          salesAmount: item.salesAmount || 515000000,
+          carryOver: item.carryOver || 0,
+          deadline: item.deadline || "2026-11-14 13:50",
+          matches: fetchedMatches,
+          goal3Matches: g3Matches,
+        });
+        registeredNos.push(item.roundNo);
+      }
+
+      setStatusMsg(
+        `公開中の未来開催回 ${registeredNos.length}件（第${registeredNos.join(
+          "回・第"
+        )}回）を一括取得・登録しました！`
+      );
+      setTimeout(() => {
+        onClose();
+      }, 900);
+    } catch (err) {
+      setErrorMsg(`一括取得エラー: ${String(err)}`);
+    } finally {
+      setBatchLoading(false);
     }
   };
 
@@ -346,19 +400,43 @@ export function DataFetchModal({
         </div>
 
         {tab === "auto" ? (
-          <div className="mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-            <div className="text-xs text-slate-300">
-              第{roundNo}回の公式対戦カード・最新投票率・直近xG/xGAを取得します（公式サイトへ直接接続）。
+          <div className="mb-4 space-y-2.5">
+            {/* Primary: Batch Fetch All Future Rounds */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 p-3.5 rounded-xl bg-gradient-to-r from-indigo-950/70 to-purple-950/50 border border-indigo-500/40">
+              <div className="text-xs text-indigo-100">
+                <div className="font-bold text-indigo-200">
+                  公開中の未来開催回をすべて一括取得・登録（推奨）
+                </div>
+                <div className="text-[11px] text-slate-300 mt-0.5">
+                  開催回を個別に選ばず、公式サイトで判明している販売中・販売予定の全開催回をまとめて取り込みます。
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleBatchFetchFutureRounds}
+                disabled={batchLoading || loading}
+                className="px-4 py-2.5 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold shadow-sm transition inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+              >
+                <CloudDownload className="w-4 h-4" />
+                {batchLoading ? "一括取得・登録中..." : "未来の開催回をすべて一括取得"}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => handleAutoScrape()}
-              disabled={loading}
-              className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 shrink-0"
-            >
-              <CloudDownload className="w-3.5 h-3.5" />
-              {loading ? "取得中..." : `第${roundNo}回データを自動取得`}
-            </button>
+
+            {/* Secondary: Single Round Fetch */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 p-3 rounded-xl bg-slate-950 border border-slate-800">
+              <div className="text-xs text-slate-400">
+                個別回を指定してプレビュー・調整する場合: 第{roundNo}回の公式カード・投票率を取得
+              </div>
+              <button
+                type="button"
+                onClick={() => handleAutoScrape()}
+                disabled={loading || batchLoading}
+                className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <CloudDownload className="w-3.5 h-3.5" />
+                {loading ? "取得中..." : `第${roundNo}回のみ取得`}
+              </button>
+            </div>
           </div>
         ) : (
           <div className="mb-4 space-y-2">

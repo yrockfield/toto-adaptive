@@ -40,6 +40,21 @@ describe("totoOfficialScraper helpers & /api/scrape", () => {
       expect(json.results).toHaveLength(13);
       expect(json.goal3Scores).toHaveLength(6);
     });
+
+    it("returns batch official results for multiple round numbers", async () => {
+      const req = new NextRequest(
+        "http://localhost:3000/api/scrape?mode=results_batch&roundNos=1670"
+      );
+      const res = await GET(req);
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json.ok).toBe(true);
+      expect(json.mode).toBe("results_batch");
+      expect(json.results).toHaveLength(1);
+      expect(json.results[0].roundNo).toBe(1670);
+      expect(json.results[0].hasOfficialResults).toBe(true);
+    });
   });
 
   describe("POST /api/scrape", () => {

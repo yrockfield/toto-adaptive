@@ -173,13 +173,149 @@ function buildRoundPayloadFromCatalog(roundNo: number): {
 }
 
 /**
+ * 指定回号の公式結果を取得（カタログ確定済み優先、なければライブ取得）
+ */
+async function resolveResultsForRound(roundNo: number) {
+  const spec = OFFICIAL_ROUNDS_CATALOG[roundNo];
+  if (spec) {
+    const hasTotoResults =
+      spec.matches.length > 0 &&
+      spec.matches.every((m) => Boolean(m.actualScore && m.actualResult));
+    const hasGoal3Results = Boolean(
+      spec.goal3 &&
+        spec.goal3.matches.every(
+          (gm) =>
+            gm.homeTeam.actualScore !== undefined &&
+            gm.awayTeam.actualScore !== undefined
+        )
+    );
+
+    if (hasTotoResults || hasGoal3Results) {
+      const officialResults = hasTotoResults
+        ? spec.matches.map((s) => {
+            const score = s.actualScore!;
+            const [hg, ag] = score.split("-").map(Number);
+            const result: Mark = s.actualResult!;
+            return {
+              matchIndex: s.matchIndex,
+              homeTeam: s.homeTeam,
+              awayTeam: s.awayTeam,
+              score,
+              homeGoals: isNaN(hg) ? 0 : hg,
+              awayGoals: isNaN(ag) ? 0 : ag,
+              result,
+            };
+          })
+        : [];
+
+      const goal3Scores: GoalScorePick[] = [];
+      if (hasGoal3Results && spec.goal3) {
+        spec.goal3.matches.forEach((gm) => {
+          goal3Scores.push(gm.homeTeam.actualScore!);
+          goal3Scores.push(gm.awayTeam.actualScore!);
+        });
+      }
+
+      return {
+        ok: true,
+        hasOfficialResults: true,
+        roundNo,
+        source: "toto-dream.com-official-results",
+        actualPayout: spec.actualPayout ?? 0,
+        miniAActualPayout: spec.miniAActualPayout ?? 0,
+        miniBActualPayout: spec.miniBActualPayout ?? 0,
+        goal3FirstPayout: spec.goal3?.actualFirstPayout ?? 0,
+        goal3SecondPayout: spec.goal3?.actualSecondPayout ?? 0,
+        results: officialResults,
+        goal3Scores,
+      };
+    }
+  }
+
+  const liveRes = await fetchOfficialResultsLive(roundNo);
+  return {
+    ...liveRes,
+    source: "toto-dream.com-live-results",
+  };
+}
+
+/**
  * GET /api/scrape
- * mode=latest | mode=votes | mode=new_round | mode=results
+ * mode=latest | mode=future_all | mode=votes | mode=new_round | mode=results | mode=results_batch
  */
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const roundNo = Number(searchParams.get("roundNo") || "1673");
   const mode = searchParams.get("mode") || "results";
+
+  if (mode === "future_all") {
+    const liveRounds = await fetchLatestOfficialRounds();
+    const targetList =
+      liveRounds.length > 0
+        ? liveRounds
+        : [
+            { roundNo: 1672, label: "第1672回 (全種別)", isGoal3Only: false },
+            { roundNo: 1671, label: "第1671回 (GOAL3単独)", isGoal3Only: true },
+          ];
+
+    const payloads = await Promise.all(
+      targetList.map(async (item) => {
+        const catalogPayload = buildRoundPayloadFromCatalog(item.roundNo);
+        if (catalogPayload.ok) {
+          return {
+            ...catalogPayload,
+            source: "toto-dream.com-official-verified-catalog",
+          };
+        }
+        const livePayload = await fetchOfficialRoundLive(item.roundNo);
+        if (livePayload.ok) {
+          return {
+            ...livePayload,
+            source: "toto-dream.com-live",
+          };
+        }
+        return null;
+      })
+    );
+
+    const validRounds = payloads.filter(
+      (p): p is NonNullable<typeof p> => p !== null
+    );
+
+    return NextResponse.json({
+      ok: true,
+      mode: "future_all",
+      source:
+        liveRounds.length > 0
+          ? "toto-dream.com-live"
+          : "toto-dream.com-catalog-fallback",
+      rounds: validRounds,
+      fetchedAt: new Date().toISOString(),
+    });
+  }
+
+  if (mode === "results_batch") {
+    const rawList = String(searchParams.get("roundNos") || "");
+    const roundNos = Array.from(
+      new Set(
+        rawList
+          .split(",")
+          .map((s) => Number(s.trim()))
+          .filter((n) => Number.isInteger(n) && n > 0)
+      )
+    ).slice(0, 20);
+
+    const results = await Promise.all(
+      roundNos.map((rNo) => resolveResultsForRound(rNo))
+    );
+
+    return NextResponse.json({
+      ok: true,
+      mode: "results_batch",
+      results,
+      fetchedAt: new Date().toISOString(),
+    });
+  }
 
   if (mode === "latest") {
     const liveRounds = await fetchLatestOfficialRounds();
@@ -273,70 +409,10 @@ export async function GET(req: NextRequest) {
   }
 
   // mode === "results": 指定回号の公式確定スコア・くじ結果・当せん金を返却
-  const spec = OFFICIAL_ROUNDS_CATALOG[roundNo];
-  if (spec) {
-    const hasTotoResults =
-      spec.matches.length > 0 &&
-      spec.matches.every((m) => Boolean(m.actualScore && m.actualResult));
-    const hasGoal3Results = Boolean(
-      spec.goal3 &&
-        spec.goal3.matches.every(
-          (gm) =>
-            gm.homeTeam.actualScore !== undefined &&
-            gm.awayTeam.actualScore !== undefined
-        )
-    );
-
-    if (hasTotoResults || hasGoal3Results) {
-      const officialResults = hasTotoResults
-        ? spec.matches.map((s) => {
-            const score = s.actualScore!;
-            const [hg, ag] = score.split("-").map(Number);
-            const result: Mark = s.actualResult!;
-            return {
-              matchIndex: s.matchIndex,
-              homeTeam: s.homeTeam,
-              awayTeam: s.awayTeam,
-              score,
-              homeGoals: isNaN(hg) ? 0 : hg,
-              awayGoals: isNaN(ag) ? 0 : ag,
-              result,
-            };
-          })
-        : [];
-
-      const goal3Scores: GoalScorePick[] = [];
-      if (hasGoal3Results && spec.goal3) {
-        spec.goal3.matches.forEach((gm) => {
-          goal3Scores.push(gm.homeTeam.actualScore!);
-          goal3Scores.push(gm.awayTeam.actualScore!);
-        });
-      }
-
-      return NextResponse.json({
-        ok: true,
-        hasOfficialResults: true,
-        roundNo,
-        mode: "results",
-        source: "toto-dream.com-official-results",
-        fetchedAt: new Date().toISOString(),
-        actualPayout: spec.actualPayout ?? 0,
-        miniAActualPayout: spec.miniAActualPayout ?? 0,
-        miniBActualPayout: spec.miniBActualPayout ?? 0,
-        goal3FirstPayout: spec.goal3?.actualFirstPayout ?? 0,
-        goal3SecondPayout: spec.goal3?.actualSecondPayout ?? 0,
-        results: officialResults,
-        goal3Scores,
-      });
-    }
-  }
-
-  // カタログ未登録回（第1673回など）やカタログ上未確定だった回（第1671・1672回など）は公式サイトからライブ結果を取得
-  const liveRes = await fetchOfficialResultsLive(roundNo);
+  const resolved = await resolveResultsForRound(roundNo);
   return NextResponse.json({
-    ...liveRes,
+    ...resolved,
     mode: "results",
-    source: "toto-dream.com-live-results",
     fetchedAt: new Date().toISOString(),
   });
 }
