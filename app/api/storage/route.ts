@@ -7,6 +7,8 @@ import {
   writeStateToGcs,
 } from "@/lib/storage/gcs";
 
+export const dynamic = "force-dynamic";
+
 /**
  * GET /api/storage
  * Cloud Storage (GCS) から保存済みステートを取得（未設定時は enabled: false を返却）

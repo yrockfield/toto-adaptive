@@ -107,7 +107,7 @@
 ### 3.1 Phase 1: Cloud Run + GCS による本番稼働（MVP）
 
 #### データ永続化（Cloud Storage: GCS）
-- [ ] **GCS バケット作成**（リージョン: `asia-northeast1` 東京）:
+- [x] **GCS バケット作成**（リージョン: `asia-northeast1` 東京）:
   - パブリックアクセス防止（完全非公開）・均一なバケットレベルアクセスを有効化
   - **オブジェクトバージョニングを ON**（誤操作時の世代ロールバック用）＋ ライフサイクルルール設定（例: 過去30世代または90日超の非現行バージョンを自動削除してコスト抑制）
 - [x] **ストレージ抽象化 ＆ サーバー側 API 実装**（`app/api/storage/route.ts` + `@google-cloud/storage`）:
@@ -115,25 +115,25 @@
   - データ構造は既存の `exportDatabaseToJson()` 互換の JSON（`state.json`、必要に応じて将来的に開催回単位 `rounds/{id}.json` へ分割可能）として保存
   - **楽観的ロック（`ifGenerationMatch`）** を導入し、PC・スマホ間での同時保存によるサイレント上書きを防止
   - ローカル開発時（GCS 環境変数未設定時）は既存の IndexedDB へ自動フォールバックし、開発体験を維持
-- [ ] **IAM 最小権限設定**:
+- [x] **IAM 最小権限設定**:
   - Cloud Run 専用サービスアカウントへ対象バケット限定の `roles/storage.objectAdmin` を付与
 
 #### アプリ・コンテナ準備
 - [x] **ヘルスチェックエンドポイント追加**: `app/api/health/route.ts`（`GET /api/health` → `200 OK`）を作成し、Cloud Run の startup / liveness probe に対応
-- [ ] **Dockerfile の Cloud Run 互換性確認**:
+- [x] **Dockerfile の Cloud Run 互換性確認**:
   - Cloud Run が注入する `PORT` 環境変数（デフォルト `8080`）で `node server.js` がリッスンすることを確認（固定 `ENV PORT=3000` が上書きされる挙動を検証）
 - [x] **セキュリティヘッダー設定**: `next.config.mjs` に `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` 等を設定
 
 #### GCP リソース構成・個人向けアクセス制御
-- [ ] **Artifact Registry**: コンテナイメージ保管用リポジトリ作成（`asia-northeast1`）
-- [ ] **Secret Manager**: `GEMINI_API_KEY` をシークレット登録し、Cloud Run サービスアカウントへ `roles/secretmanager.secretAccessor` を付与して環境変数マウント
-- [ ] **Cloud Run サービス構築**:
+- [x] **Artifact Registry**: コンテナイメージ保管用リポジトリ作成（`asia-northeast1`）
+- [x] **Secret Manager**: `GEMINI_API_KEY`・`APP_ACCESS_PASSPHRASE` をシークレット登録し、Cloud Run サービスアカウントへ `roles/secretmanager.secretAccessor` を付与して環境変数マウント
+- [x] **Cloud Run サービス構築**:
   - 最小インスタンス数: `0`（アイドル時課金ゼロ）
   - 最大インスタンス数: `2`〜`3`（個人利用の上限設定で課金スパイク防止）
   - リクエストタイムアウト: `60s`〜`120s`（スクレイピング・Gemini推論の応答時間を考慮）
   - 環境変数: `GCS_BUCKET_NAME`, `GCS_STATE_OBJECT`（例: `toto-edge/state.json`）を設定
-- [ ] **個人専用アクセス制御の適用**:
-  - 第三者からのアクセス・GCS読み書き・Gemini API消費を防ぐため、**Identity-Aware Proxy (IAP)**（Googleアカウント認証）または **Cloud Run IAM 認証 / アプリ認証ミドルウェア** で保護
+- [x] **個人専用アクセス制御の適用**:
+  - スマホ/PC両対応・追加コスト0円のアプリ側パスフレーズ認証ミドルウェア（`middleware.ts` + `/login` + `/api/auth`）で保護
 
 #### CI/CD & 運用監視（GitHub Actions）
 - [x] **GitHub Actions CI/CD パイプライン構築**:
