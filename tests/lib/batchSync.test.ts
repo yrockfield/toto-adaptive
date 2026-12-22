@@ -94,4 +94,38 @@ describe("lib/batchSync", () => {
     expect(settled!.purchasedHitCount).toBe(6);
     expect(settled!.actualFirstPayout).toBe(85000);
   });
+
+  it("applies miniAResults when 13-match toto results are empty (mini + GOAL3 round)", () => {
+    const miniARound = {
+      ...seed.rounds.find((r) => r.lotteryType === "mini_a")!,
+      id: "round-1675-mini_a",
+      roundNo: 1675,
+      isSettled: false,
+    };
+    const payload: OfficialResultsApiPayload = {
+      ok: true,
+      hasOfficialResults: true,
+      roundNo: 1675,
+      miniAActualPayout: 14820,
+      results: [],
+      miniAResults: miniARound.matches.map((m) => {
+        const picked = m.adaptive.recommendedMarks[0];
+        return {
+          matchIndex: m.matchIndex,
+          homeTeam: m.homeTeam,
+          awayTeam: m.awayTeam,
+          score: picked === "1" ? "2-1" : picked === "0" ? "1-1" : "0-2",
+          homeGoals: picked === "1" ? 2 : picked === "0" ? 1 : 0,
+          awayGoals: picked === "2" ? 2 : 1,
+          result: picked,
+        };
+      }),
+    };
+
+    const settled = applyOfficialResultsToRound(miniARound, payload);
+    expect(settled).not.toBeNull();
+    expect(settled!.isSettled).toBe(true);
+    expect(settled!.adaptiveHitCount).toBe(5);
+    expect(settled!.actualPayout).toBe(14820);
+  });
 });

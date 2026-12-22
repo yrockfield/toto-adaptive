@@ -25,10 +25,12 @@ import {
   cancelPurchasedSnapshot,
   createPurchasedGoal3Snapshot,
   createPurchasedSnapshot,
+  getAvailableLotteryTypes,
   isRoundLocked,
   loadPersistedSelection,
   resolveInitialRoundSelection,
   resolveRecordSettings,
+  resolveValidLotteryType,
   savePersistedSelection,
 } from "@/lib/roundState";
 import {
@@ -153,28 +155,33 @@ export default function HomePage() {
     };
   }, [rounds]);
 
-  // 現在選択中の開催回が totoGOAL3 単独開催回（第1666回・第1671回など）かどうか
-  const isGoal3OnlyRound = useMemo(() => {
-    const hasToto = rounds.some((r) => r.roundNo === selectedRoundNo);
-    const hasGoal3 = goal3Rounds.some((g) => g.roundNo === selectedRoundNo);
-    return !hasToto && hasGoal3;
-  }, [rounds, goal3Rounds, selectedRoundNo]);
+  // 現在選択中の開催回で実際に存在するくじ種別リスト
+  const availableLotteryTypes = useMemo(
+    () => getAvailableLotteryTypes(selectedRoundNo, rounds, goal3Rounds),
+    [selectedRoundNo, rounds, goal3Rounds]
+  );
 
-  // GOAL3単独開催回を選択中にtoto/miniが選ばれていた場合は自動的にGOAL3へ切り替え
+  // 選択中のくじ種別が当該開催回に存在しない場合は、存在する先頭種別へ自動切替
   useEffect(() => {
-    if (isGoal3OnlyRound && lotteryType !== "goal3") {
-      setLotteryType("goal3");
-      setBudget(800);
+    if (
+      availableLotteryTypes.length > 0 &&
+      !availableLotteryTypes.includes(lotteryType)
+    ) {
+      const nextType = resolveValidLotteryType(
+        lotteryType,
+        availableLotteryTypes
+      );
+      setLotteryType(nextType);
     }
-  }, [isGoal3OnlyRound, lotteryType]);
+  }, [availableLotteryTypes, lotteryType]);
 
-  // 現在選択中のRoundRecord (toto / mini_a / mini_b) — 他の開催回へフォールバックしない
+  // 現在選択中のRoundRecord (toto / mini_a / mini_b) — 他の開催回や別種別へ勝手にフォールバックしない
   const activeRound = useMemo(() => {
-    const targetType = lotteryType === "goal3" ? "toto" : lotteryType;
-    return (
-      rounds.find(
-        (r) => r.roundNo === selectedRoundNo && r.lotteryType === targetType
-      ) || rounds.find((r) => r.roundNo === selectedRoundNo)
+    if (lotteryType === "goal3") {
+      return rounds.find((r) => r.roundNo === selectedRoundNo);
+    }
+    return rounds.find(
+      (r) => r.roundNo === selectedRoundNo && r.lotteryType === lotteryType
     );
   }, [rounds, selectedRoundNo, lotteryType]);
 
@@ -308,9 +315,18 @@ export default function HomePage() {
   );
 
   const handleLotterySelect = (type: LotteryType) => {
-    if (isGoal3OnlyRound && type !== "goal3") {
+    if (
+      availableLotteryTypes.length > 0 &&
+      !availableLotteryTypes.includes(type)
+    ) {
+      const labels: Record<LotteryType, string> = {
+        toto: "toto",
+        mini_a: "mini A",
+        mini_b: "mini B",
+        goal3: "GOAL3",
+      };
       setRetrainToast(
-        `第${selectedRoundNo}回はtotoGOAL3単独開催回（ルヴァンカップ等）のため、toto / mini toto の対象試合はありません。`
+        `第${selectedRoundNo}回は ${labels[type]} の対象試合・販売がありません。`
       );
       setTimeout(() => setRetrainToast(null), 3000);
       return;
@@ -320,12 +336,13 @@ export default function HomePage() {
 
   const handleRoundSelect = (nextRoundNo: number) => {
     setSelectedRoundNo(nextRoundNo);
-    const hasToto = rounds.some((r) => r.roundNo === nextRoundNo);
-    const hasGoal3 = goal3Rounds.some((g) => g.roundNo === nextRoundNo);
-    if (!hasToto && hasGoal3) {
-      setLotteryType("goal3");
-    } else if (lotteryType === "goal3" && !hasGoal3 && hasToto) {
-      setLotteryType("toto");
+    const nextAvailable = getAvailableLotteryTypes(
+      nextRoundNo,
+      rounds,
+      goal3Rounds
+    );
+    if (nextAvailable.length > 0 && !nextAvailable.includes(lotteryType)) {
+      setLotteryType(resolveValidLotteryType(lotteryType, nextAvailable));
     }
   };
 
@@ -423,42 +440,67 @@ export default function HomePage() {
       }
     }
 
-    if (Array.isArray(data.matches) && activeRound) {
-      const targetMatches =
-        activeRound.lotteryType === "mini_a"
-          ? data.matches.slice(0, 5)
-          : activeRound.lotteryType === "mini_b"
-          ? data.matches.slice(5, 10).map((m: MatchData, i: number) => ({
-              ...m,
-              matchIndex: i + 1,
-            }))
-          : data.matches;
-      await recomputeCurrentRound(
-        budget,
-        strategy,
-        targetMatches,
-        data.salesAmount,
-        data.carryOver
-      );
-      setRetrainToast(
-        `第${selectedRoundNo}回の最新投票率・販売額（${Math.round(
-          (data.salesAmount || 500000000) / 10000000
-        ) / 10}億円）を同期し、Edge/Gapを再計算しました`
-      );
-      setTimeout(() => setRetrainToast(null), 3000);
+    if (activeRound) {
+      let targetMatches: MatchData[] | null = null;
+      let targetSales: number | undefined = data.salesAmount;
+      if (activeRound.lotteryType === "mini_a") {
+        if (Array.isArray(data.miniAMatches) && data.miniAMatches.length > 0) {
+          targetMatches = data.miniAMatches;
+          targetSales = data.miniASalesAmount ?? data.salesAmount;
+        } else if (Array.isArray(data.matches) && data.matches.length >= 5) {
+          targetMatches = data.matches.slice(0, 5);
+        }
+      } else if (activeRound.lotteryType === "mini_b") {
+        if (Array.isArray(data.miniBMatches) && data.miniBMatches.length > 0) {
+          targetMatches = data.miniBMatches;
+          targetSales = data.miniBSalesAmount ?? data.salesAmount;
+        } else if (Array.isArray(data.matches) && data.matches.length >= 10) {
+          targetMatches = data.matches.slice(5, 10).map((m: MatchData, i: number) => ({
+            ...m,
+            matchIndex: i + 1,
+          }));
+        }
+      } else if (Array.isArray(data.matches) && data.matches.length > 0) {
+        targetMatches = data.matches;
+      }
+
+      if (targetMatches && targetMatches.length > 0) {
+        await recomputeCurrentRound(
+          budget,
+          strategy,
+          targetMatches,
+          targetSales,
+          data.carryOver
+        );
+        const salesLabel =
+          (targetSales || 0) < 100000000
+            ? `${Math.round((targetSales || 45000000) / 10000).toLocaleString()}万円`
+            : `${Math.round((targetSales || 500000000) / 10000000) / 10}億円`;
+        setRetrainToast(
+          `第${selectedRoundNo}回の最新投票率・販売額（${salesLabel}）を同期し、Edge/Gapを再計算しました`
+        );
+        setTimeout(() => setRetrainToast(null), 3000);
+      }
     }
   };
 
-  // 新規開催回の登録処理 (toto, mini_a, mini_b, goal3 一括生成)
+  // 新規開催回の登録処理 (toto, mini_a, mini_b, goal3 を実在種別に応じて一括生成)
   const handleRegisterNewRound = async (payload: {
     roundNo: number;
     salesAmount: number;
     carryOver: number;
     deadline: string;
     matches: MatchData[];
+    miniAMatches?: MatchData[];
+    miniBMatches?: MatchData[];
+    miniASalesAmount?: number;
+    miniBSalesAmount?: number;
     goal3Matches?: [Goal3MatchData, Goal3MatchData, Goal3MatchData];
+    goal3SalesAmount?: number;
+    goal3CarryOver?: number;
   }) => {
     const { roundNo, salesAmount, carryOver, deadline, matches } = payload;
+    const registeredTypes: LotteryType[] = [];
 
     // 1. toto (全試合 - matchesが存在する場合のみ生成)
     if (matches.length > 0) {
@@ -503,21 +545,27 @@ export default function HomePage() {
         isSettled: false,
       };
       await saveRound(newToto);
-    } else {
-      setLotteryType("goal3");
+      registeredTypes.push("toto");
     }
 
-    // 2. mini_a (1〜5枠)
-    if (matches.length >= 5) {
-      const miniAMatches = matches.slice(0, 5).map((m, idx) => ({
+    // 2. mini_a (独立miniAMatches優先、無ければtotoの1〜5枠)
+    const rawMiniAMatches =
+      payload.miniAMatches && payload.miniAMatches.length > 0
+        ? payload.miniAMatches
+        : matches.length >= 5
+        ? matches.slice(0, 5)
+        : [];
+    if (rawMiniAMatches.length > 0) {
+      const miniAMatches = rawMiniAMatches.map((m, idx) => ({
         ...m,
         matchIndex: idx + 1,
       }));
+      const miniASales = payload.miniASalesAmount ?? 45000000;
       const miniBase = runBaselineEngine(
         miniAMatches,
         "mini_a",
         800,
-        45000000,
+        miniASales,
         0,
         strategy
       );
@@ -525,7 +573,7 @@ export default function HomePage() {
         miniAMatches,
         "mini_a",
         800,
-        45000000,
+        miniASales,
         0,
         learningSummary,
         strategy
@@ -535,7 +583,7 @@ export default function HomePage() {
         roundNo,
         lotteryType: "mini_a",
         createdAt: new Date().toISOString(),
-        salesAmount: 45000000,
+        salesAmount: miniASales,
         carryOver: 0,
         deadline,
         matches: miniAMatches.map((m, i) => ({
@@ -551,19 +599,27 @@ export default function HomePage() {
         adaptiveEstDividend: miniAdapt.estDividend,
         isSettled: false,
       });
+      registeredTypes.push("mini_a");
     }
 
-    // 3. mini_b (6〜10枠)
-    if (matches.length >= 10) {
-      const miniBMatches = matches.slice(5, 10).map((m, idx) => ({
+    // 3. mini_b (独立miniBMatches優先、無ければtotoの6〜10枠)
+    const rawMiniBMatches =
+      payload.miniBMatches && payload.miniBMatches.length > 0
+        ? payload.miniBMatches
+        : matches.length >= 10
+        ? matches.slice(5, 10)
+        : [];
+    if (rawMiniBMatches.length > 0) {
+      const miniBMatches = rawMiniBMatches.map((m, idx) => ({
         ...m,
         matchIndex: idx + 1,
       }));
+      const miniBSales = payload.miniBSalesAmount ?? 42000000;
       const miniBase = runBaselineEngine(
         miniBMatches,
         "mini_b",
         800,
-        42000000,
+        miniBSales,
         0,
         strategy
       );
@@ -571,7 +627,7 @@ export default function HomePage() {
         miniBMatches,
         "mini_b",
         800,
-        42000000,
+        miniBSales,
         0,
         learningSummary,
         strategy
@@ -581,7 +637,7 @@ export default function HomePage() {
         roundNo,
         lotteryType: "mini_b",
         createdAt: new Date().toISOString(),
-        salesAmount: 42000000,
+        salesAmount: miniBSales,
         carryOver: 0,
         deadline,
         matches: miniBMatches.map((m, i) => ({
@@ -597,43 +653,63 @@ export default function HomePage() {
         adaptiveEstDividend: miniAdapt.estDividend,
         isSettled: false,
       });
+      registeredTypes.push("mini_b");
     }
 
-    // 4. totoGOAL3（公式指定の3試合またはモーダルで指定した3試合を取得・保存）
+    // 4. totoGOAL3（公式指定の3試合またはtoto対象から生成可能な場合のみ保存）
     const catalogGoal3 = OFFICIAL_ROUNDS_CATALOG[roundNo]?.goal3;
-    const g3Sales = catalogGoal3?.salesAmount ?? 38000000;
-    const g3CarryOver = catalogGoal3?.carryOver ?? 0;
     const baseG3 =
-      payload.goal3Matches || buildGoal3MatchesForRound(roundNo, matches);
-    const g3Out = runGoal3PredictionEngine(
-      baseG3,
-      800,
-      g3Sales,
-      g3CarryOver,
-      learningSummary,
-      strategy
-    );
-    await saveGoal3Round({
-      id: `round-${roundNo}-goal3`,
-      roundNo,
-      lotteryType: "goal3",
-      createdAt: new Date().toISOString(),
-      salesAmount: g3Sales,
-      carryOver: g3CarryOver,
-      deadline,
-      matches: g3Out.updatedMatches,
-      budget: 800,
-      baselineCombinations: g3Out.baselineCombinations,
-      combinations: g3Out.combinations,
-      baselineEstDividends: g3Out.baselineEstDividends,
-      estDividends: g3Out.estDividends,
-      isSettled: false,
-    });
+      payload.goal3Matches ||
+      (matches.length >= 3
+        ? buildGoal3MatchesForRound(roundNo, matches)
+        : undefined);
+    if (baseG3) {
+      const g3Sales =
+        payload.goal3SalesAmount ?? catalogGoal3?.salesAmount ?? 38000000;
+      const g3CarryOver =
+        payload.goal3CarryOver ?? catalogGoal3?.carryOver ?? 0;
+      const g3Out = runGoal3PredictionEngine(
+        baseG3,
+        800,
+        g3Sales,
+        g3CarryOver,
+        learningSummary,
+        strategy
+      );
+      await saveGoal3Round({
+        id: `round-${roundNo}-goal3`,
+        roundNo,
+        lotteryType: "goal3",
+        createdAt: new Date().toISOString(),
+        salesAmount: g3Sales,
+        carryOver: g3CarryOver,
+        deadline,
+        matches: g3Out.updatedMatches,
+        budget: 800,
+        baselineCombinations: g3Out.baselineCombinations,
+        combinations: g3Out.combinations,
+        baselineEstDividends: g3Out.baselineEstDividends,
+        estDividends: g3Out.estDividends,
+        isSettled: false,
+      });
+      registeredTypes.push("goal3");
+    }
 
     await loadAllFromDb();
     setSelectedRoundNo(roundNo);
+    if (registeredTypes.length > 0) {
+      setLotteryType(registeredTypes[0]);
+    }
+    const typeLabelMap: Record<LotteryType, string> = {
+      toto: "toto",
+      mini_a: "mini A",
+      mini_b: "mini B",
+      goal3: "GOAL3",
+    };
     setRetrainToast(
-      `第${roundNo}回（toto / mini A / mini B / GOAL3）をIndexedDBへ登録し、初期予想を生成しました！`
+      `第${roundNo}回（${registeredTypes
+        .map((t) => typeLabelMap[t])
+        .join(" / ")}）をIndexedDBへ登録し、初期予想を生成しました！`
     );
     setTimeout(() => setRetrainToast(null), 3500);
   };
@@ -1143,8 +1219,9 @@ export default function HomePage() {
         selectedRoundNo={selectedRoundNo}
         availableRoundNos={availableRoundNos}
         rounds={rounds}
+        goal3Rounds={goal3Rounds}
         lotteryType={lotteryType}
-        isGoal3OnlyRound={isGoal3OnlyRound}
+        availableLotteryTypes={availableLotteryTypes}
         activeRound={activeRound}
         activeGoal3={activeGoal3}
         isCurrentRoundLocked={isCurrentRoundLocked}

@@ -2,6 +2,7 @@ import * as cheerio from "cheerio";
 import {
   Goal3MatchData,
   GoalScorePick,
+  LotteryType,
   Mark,
   MatchData,
 } from "../types/toto";
@@ -68,16 +69,32 @@ export async function fetchLatestOfficialRounds(): Promise<OfficialQuickRound[]>
   if (!html) return [];
 
   const $ = cheerio.load(html);
-  const roundTypes = new Map<number, { hasToto: boolean; hasGoal3: boolean }>();
+  const roundTypes = new Map<
+    number,
+    { hasToto: boolean; hasMiniA: boolean; hasMiniB: boolean; hasGoal3: boolean }
+  >();
 
   $("table.kobetsu-format1").each((_, tbl) => {
     const txt = $(tbl).text().replace(/\s+/g, " ").trim();
     const m = txt.match(/第(\d+)回/);
     if (!m) return;
     const rNo = Number(m[1]);
-    const entry = roundTypes.get(rNo) || { hasToto: false, hasGoal3: false };
+    const entry = roundTypes.get(rNo) || {
+      hasToto: false,
+      hasMiniA: false,
+      hasMiniB: false,
+      hasGoal3: false,
+    };
     if (txt.includes("totoGOAL3")) entry.hasGoal3 = true;
-    else if (txt.includes("toto")) entry.hasToto = true;
+    else if (/mini\s*toto[\s\-－]*A/i.test(txt)) entry.hasMiniA = true;
+    else if (/mini\s*toto[\s\-－]*B/i.test(txt)) entry.hasMiniB = true;
+    else if (
+      txt.includes("toto") &&
+      !/mini\s*toto/i.test(txt) &&
+      !txt.includes("totoGOAL")
+    ) {
+      entry.hasToto = true;
+    }
     roundTypes.set(rNo, entry);
   });
 
@@ -85,13 +102,34 @@ export async function fetchLatestOfficialRounds(): Promise<OfficialQuickRound[]>
   const sorted = Array.from(roundTypes.keys()).sort((a, b) => b - a);
   for (const rNo of sorted) {
     const info = roundTypes.get(rNo)!;
-    const isGoal3Only = !info.hasToto && info.hasGoal3;
+    const availableTypes: LotteryType[] = [];
+    if (info.hasToto) availableTypes.push("toto");
+    if (info.hasMiniA) availableTypes.push("mini_a");
+    if (info.hasMiniB) availableTypes.push("mini_b");
+    if (info.hasGoal3) availableTypes.push("goal3");
+
+    const isGoal3Only =
+      !info.hasToto && !info.hasMiniA && !info.hasMiniB && info.hasGoal3;
+
+    let typeLabel = "全種別";
+    if (!info.hasToto) {
+      const parts: string[] = [];
+      if (info.hasMiniA && info.hasMiniB) parts.push("mini A/B");
+      else if (info.hasMiniA) parts.push("mini A");
+      else if (info.hasMiniB) parts.push("mini B");
+      if (info.hasGoal3) parts.push("GOAL3");
+      typeLabel = isGoal3Only
+        ? "GOAL3単独"
+        : parts.length > 0
+        ? parts.join(" + ")
+        : "対象くじ";
+    }
+
     list.push({
       roundNo: rNo,
       isGoal3Only,
-      label: isGoal3Only
-        ? `第${rNo}回 (販売中・GOAL3単独)`
-        : `第${rNo}回 (販売中・全種別)`,
+      availableTypes,
+      label: `第${rNo}回 (販売中・${typeLabel})`,
     });
   }
 
@@ -132,11 +170,15 @@ export async function fetchOfficialRoundLive(
   const voteToto = voteTotoHtml ? parseTotoVoteRateHtml(voteTotoHtml) : null;
 
   const lookup = buildTeamXgLookup();
-  let matches: MatchData[] = voteToto?.matches ?? [];
-
-  // VoteRateページにまだ投票がない場合（発売開始前など）、LotInfoの指定試合からフォールバック生成
-  if (matches.length === 0 && lotInfo && lotInfo.totoMatchesFallback.length > 0) {
-    matches = lotInfo.totoMatchesFallback.map((fm) => {
+  const buildFallbackMatches = (
+    fallbackList: {
+      matchIndex: number;
+      homeTeam: string;
+      awayTeam: string;
+      matchDateTime: string;
+    }[]
+  ): MatchData[] =>
+    fallbackList.map((fm) => {
       const defaultVote: [number, number, number] = [38, 28, 34];
       const xg = estimateMatchXg(fm.homeTeam, fm.awayTeam, defaultVote, lookup);
       return {
@@ -153,10 +195,68 @@ export async function fetchOfficialRoundLive(
         },
       };
     });
+
+  let matches: MatchData[] = voteToto?.matches ?? [];
+
+  // VoteRateページにまだ投票がない場合（発売開始前など）、LotInfoの指定試合からフォールバック生成
+  if (matches.length === 0 && lotInfo && lotInfo.totoMatchesFallback.length > 0) {
+    matches = buildFallbackMatches(lotInfo.totoMatchesFallback);
   }
 
+  // 通常13試合totoが無い回（mini toto + GOAL3併用回など）では mini toto-A(06) / B(07) を個別取得
+  let miniAMatches: MatchData[] | undefined;
+  let miniBMatches: MatchData[] | undefined;
+  let miniASalesAmount = lotInfo?.miniASalesAmount || 0;
+  let miniBSalesAmount = lotInfo?.miniBSalesAmount || 0;
+
+  const shouldFetchMiniA =
+    matches.length === 0 && (!lotInfo || lotInfo.hasMiniASection);
+  const shouldFetchMiniB =
+    matches.length === 0 && (!lotInfo || lotInfo.hasMiniBSection);
+
+  if (shouldFetchMiniA || shouldFetchMiniB) {
+    const [voteMiniAHtml, voteMiniBHtml] = await Promise.all([
+      shouldFetchMiniA
+        ? fetchHtml(
+            `${TOTO_BASE}/pi09/spin003/PGSPIN00301InitVoteRate.form?holdCntId=${roundNo}&commodityId=06`
+          )
+        : Promise.resolve(null),
+      shouldFetchMiniB
+        ? fetchHtml(
+            `${TOTO_BASE}/pi09/spin003/PGSPIN00301InitVoteRate.form?holdCntId=${roundNo}&commodityId=07`
+          )
+        : Promise.resolve(null),
+    ]);
+
+    const voteMiniA = voteMiniAHtml
+      ? parseTotoVoteRateHtml(voteMiniAHtml)
+      : null;
+    const voteMiniB = voteMiniBHtml
+      ? parseTotoVoteRateHtml(voteMiniBHtml)
+      : null;
+
+    if (voteMiniA && voteMiniA.matches.length > 0) {
+      miniAMatches = voteMiniA.matches;
+      if (voteMiniA.salesAmount > 0) miniASalesAmount = voteMiniA.salesAmount;
+    } else if (lotInfo && lotInfo.miniAMatchesFallback.length > 0) {
+      miniAMatches = buildFallbackMatches(lotInfo.miniAMatchesFallback);
+    }
+
+    if (voteMiniB && voteMiniB.matches.length > 0) {
+      miniBMatches = voteMiniB.matches;
+      if (voteMiniB.salesAmount > 0) miniBSalesAmount = voteMiniB.salesAmount;
+    } else if (lotInfo && lotInfo.miniBMatchesFallback.length > 0) {
+      miniBMatches = buildFallbackMatches(lotInfo.miniBMatchesFallback);
+    }
+  }
+
+  const referenceMatchesForGoal3: MatchData[] =
+    matches.length > 0
+      ? matches
+      : [...(miniAMatches ?? []), ...(miniBMatches ?? [])];
+
   const voteGoal3 = voteGoal3Html
-    ? parseGoal3VoteRateHtml(voteGoal3Html, matches)
+    ? parseGoal3VoteRateHtml(voteGoal3Html, referenceMatchesForGoal3)
     : null;
 
   let goal3Matches = voteGoal3?.goal3Matches;
@@ -201,7 +301,10 @@ export async function fetchOfficialRoundLive(
     }) as [Goal3MatchData, Goal3MatchData, Goal3MatchData];
   }
 
-  if (matches.length === 0 && !goal3Matches) {
+  const hasMiniA = Boolean(miniAMatches && miniAMatches.length > 0);
+  const hasMiniB = Boolean(miniBMatches && miniBMatches.length > 0);
+
+  if (matches.length === 0 && !hasMiniA && !hasMiniB && !goal3Matches) {
     return {
       ok: false,
       roundNo,
@@ -236,6 +339,8 @@ export async function fetchOfficialRoundLive(
   const salesAmount =
     voteToto?.salesAmount ||
     lotInfo?.totoSalesAmount ||
+    miniASalesAmount ||
+    miniBSalesAmount ||
     voteGoal3?.salesAmount ||
     lotInfo?.goal3SalesAmount ||
     120000000;
@@ -246,8 +351,23 @@ export async function fetchOfficialRoundLive(
   const deadline =
     lotInfo?.deadline ||
     matches[0]?.matchDateTime ||
+    miniAMatches?.[0]?.matchDateTime ||
+    miniBMatches?.[0]?.matchDateTime ||
     goal3Matches?.[0]?.matchDateTime ||
     "";
+
+  let note: string | undefined;
+  if (matches.length === 0) {
+    const heldParts: string[] = [];
+    if (hasMiniA) heldParts.push("mini toto-A組");
+    if (hasMiniB) heldParts.push("mini toto-B組");
+    if (goal3Matches) heldParts.push("totoGOAL3");
+    if (heldParts.length === 1 && goal3Matches) {
+      note = `※第${roundNo}回は公式では「totoGOAL3」単独開催回（3試合6チーム対象、通常13試合totoの販売なし）です。`;
+    } else if (heldParts.length > 0) {
+      note = `※第${roundNo}回は公式では「${heldParts.join("・")}」開催回（通常13試合totoの販売なし）です。`;
+    }
+  }
 
   return {
     ok: true,
@@ -256,14 +376,15 @@ export async function fetchOfficialRoundLive(
     carryOver: 0,
     deadline,
     matches,
+    miniAMatches,
+    miniBMatches,
+    miniASalesAmount: miniASalesAmount > 0 ? miniASalesAmount : undefined,
+    miniBSalesAmount: miniBSalesAmount > 0 ? miniBSalesAmount : undefined,
     goal3Matches,
     goal3TotoIndices,
     goal3SalesAmount,
     goal3CarryOver: 0,
-    note:
-      matches.length === 0 && goal3Matches
-        ? `※第${roundNo}回は公式では「totoGOAL3」単独開催回（3試合6チーム対象、通常13試合totoの販売なし）です。`
-        : undefined,
+    note,
   };
 }
 

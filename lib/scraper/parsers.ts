@@ -2,6 +2,7 @@ import * as cheerio from "cheerio";
 import {
   Goal3MatchData,
   GoalScorePick,
+  LotteryType,
   Mark,
   MatchData,
 } from "../../types/toto";
@@ -18,6 +19,10 @@ export interface LiveRoundPayload {
   carryOver: number;
   deadline: string;
   matches: MatchData[];
+  miniAMatches?: MatchData[];
+  miniBMatches?: MatchData[];
+  miniASalesAmount?: number;
+  miniBSalesAmount?: number;
   goal3Matches?: [Goal3MatchData, Goal3MatchData, Goal3MatchData];
   goal3TotoIndices?: [number, number, number];
   goal3SalesAmount?: number;
@@ -44,6 +49,8 @@ export interface LiveResultsPayload {
     awayGoals: number;
     result: Mark;
   }[];
+  miniAResults?: LiveResultsPayload["results"];
+  miniBResults?: LiveResultsPayload["results"];
   goal3Scores: GoalScorePick[];
   message?: string;
 }
@@ -52,6 +59,7 @@ export interface OfficialQuickRound {
   roundNo: number;
   label: string;
   isGoal3Only: boolean;
+  availableTypes?: LotteryType[];
 }
 
 /**
@@ -244,11 +252,29 @@ export function parseLotInfoHtml(html: string) {
   const year = extractYearFromHtml(html);
   let deadline = "";
   let totoSalesAmount = 0;
+  let miniASalesAmount = 0;
+  let miniBSalesAmount = 0;
   let goal3SalesAmount = 0;
   let hasTotoSection = false;
+  let hasMiniASection = false;
+  let hasMiniBSection = false;
   let hasGoal3Section = false;
 
   const totoMatchesFallback: {
+    matchIndex: number;
+    homeTeam: string;
+    awayTeam: string;
+    matchDateTime: string;
+  }[] = [];
+
+  const miniAMatchesFallback: {
+    matchIndex: number;
+    homeTeam: string;
+    awayTeam: string;
+    matchDateTime: string;
+  }[] = [];
+
+  const miniBMatchesFallback: {
     matchIndex: number;
     homeTeam: string;
     awayTeam: string;
@@ -272,13 +298,21 @@ export function parseLotInfoHtml(html: string) {
       if (txt.includes("totoGOAL3")) {
         currentSection = "goal3";
         hasGoal3Section = true;
-      } else if (txt.includes("mini toto-A")) {
+      } else if (/mini\s*toto[\s\-－]*A/i.test(txt)) {
         currentSection = "mini_a";
-      } else if (txt.includes("mini toto-B")) {
+        hasMiniASection = true;
+      } else if (/mini\s*toto[\s\-－]*B/i.test(txt)) {
         currentSection = "mini_b";
-      } else if (txt.includes("toto")) {
+        hasMiniBSection = true;
+      } else if (
+        txt.includes("toto") &&
+        !/mini\s*toto/i.test(txt) &&
+        !txt.includes("totoGOAL")
+      ) {
         currentSection = "toto";
         hasTotoSection = true;
+      } else {
+        currentSection = null;
       }
       return;
     }
@@ -317,6 +351,8 @@ export function parseLotInfoHtml(html: string) {
             const yen = parseYenAmount(cells[1]);
             if (yen > 0) {
               if (currentSection === "toto") totoSalesAmount = yen;
+              if (currentSection === "mini_a") miniASalesAmount = yen;
+              if (currentSection === "mini_b") miniBSalesAmount = yen;
               if (currentSection === "goal3") goal3SalesAmount = yen;
             }
           }
@@ -344,6 +380,10 @@ export function parseLotInfoHtml(html: string) {
               };
               if (currentSection === "toto") {
                 totoMatchesFallback.push(item);
+              } else if (currentSection === "mini_a") {
+                miniAMatchesFallback.push(item);
+              } else if (currentSection === "mini_b") {
+                miniBMatchesFallback.push(item);
               } else if (currentSection === "goal3") {
                 goal3MatchesFallback.push(item);
               }
@@ -357,10 +397,16 @@ export function parseLotInfoHtml(html: string) {
     year,
     deadline,
     totoSalesAmount,
+    miniASalesAmount,
+    miniBSalesAmount,
     goal3SalesAmount,
     hasTotoSection,
+    hasMiniASection,
+    hasMiniBSection,
     hasGoal3Section,
     totoMatchesFallback,
+    miniAMatchesFallback,
+    miniBMatchesFallback,
     goal3MatchesFallback,
   };
 }
@@ -659,6 +705,8 @@ export function parseLotResultHtml(
   let goal3SecondPayout = 0;
 
   const results: LiveResultsPayload["results"] = [];
+  const miniAResults: LiveResultsPayload["results"] = [];
+  const miniBResults: LiveResultsPayload["results"] = [];
   const goal3Map = new Map<number, GoalScorePick>();
 
   $("table").each((_, tbl) => {
@@ -667,9 +715,17 @@ export function parseLotResultHtml(
 
     if (cls.includes("kobetsu-format1")) {
       if (txt.includes("totoGOAL3")) currentSection = "goal3";
-      else if (txt.includes("mini toto-A")) currentSection = "mini_a";
-      else if (txt.includes("mini toto-B")) currentSection = "mini_b";
-      else if (txt.includes("toto")) currentSection = "toto";
+      else if (/mini\s*toto[\s\-－]*A/i.test(txt)) currentSection = "mini_a";
+      else if (/mini\s*toto[\s\-－]*B/i.test(txt)) currentSection = "mini_b";
+      else if (
+        txt.includes("toto") &&
+        !/mini\s*toto/i.test(txt) &&
+        !txt.includes("totoGOAL")
+      ) {
+        currentSection = "toto";
+      } else {
+        currentSection = null;
+      }
       return;
     }
 
@@ -699,8 +755,19 @@ export function parseLotResultHtml(
       return;
     }
 
-    // toto 試合結果テーブル
-    if (currentSection === "toto" && txt.includes("試合結果")) {
+    // toto / mini toto 試合結果テーブル
+    if (
+      (currentSection === "toto" ||
+        currentSection === "mini_a" ||
+        currentSection === "mini_b") &&
+      txt.includes("試合結果")
+    ) {
+      const targetList =
+        currentSection === "toto"
+          ? results
+          : currentSection === "mini_a"
+          ? miniAResults
+          : miniBResults;
       $(tbl)
         .find("tr")
         .each((__, tr) => {
@@ -722,7 +789,7 @@ export function parseLotResultHtml(
               !isNaN(matchIdx) &&
               (resMark === "1" || resMark === "0" || resMark === "2")
             ) {
-              results.push({
+              targetList.push({
                 matchIndex: matchIdx,
                 homeTeam,
                 awayTeam,
@@ -765,6 +832,8 @@ export function parseLotResultHtml(
   });
 
   results.sort((a, b) => a.matchIndex - b.matchIndex);
+  miniAResults.sort((a, b) => a.matchIndex - b.matchIndex);
+  miniBResults.sort((a, b) => a.matchIndex - b.matchIndex);
   const goal3Scores: GoalScorePick[] = [];
   if (goal3Map.size === 6) {
     for (let i = 1; i <= 6; i++) {
@@ -772,7 +841,11 @@ export function parseLotResultHtml(
     }
   }
 
-  const hasAny = results.length > 0 || goal3Scores.length === 6;
+  const hasAny =
+    results.length > 0 ||
+    miniAResults.length > 0 ||
+    miniBResults.length > 0 ||
+    goal3Scores.length === 6;
 
   return {
     ok: true,
@@ -784,6 +857,8 @@ export function parseLotResultHtml(
     goal3FirstPayout,
     goal3SecondPayout,
     results,
+    miniAResults: miniAResults.length > 0 ? miniAResults : undefined,
+    miniBResults: miniBResults.length > 0 ? miniBResults : undefined,
     goal3Scores,
     message: hasAny
       ? undefined

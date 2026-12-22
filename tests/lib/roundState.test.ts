@@ -5,11 +5,14 @@ import {
   createPurchasedGoal3Snapshot,
   createPurchasedSnapshot,
   formatKickoffCompact,
+  formatRoundBadgeLabel,
+  getAvailableLotteryTypes,
   getEffectiveGoal3PicksForSettlement,
   getEffectiveMarksForSettlement,
   isRoundLocked,
   resolveInitialRoundSelection,
   resolveRecordSettings,
+  resolveValidLotteryType,
   toggleMatchMark,
 } from "@/lib/roundState";
 import { buildInitialSeedDatabase } from "@/lib/seedData";
@@ -68,6 +71,49 @@ describe("lib/roundState (view state persistence & immutability guards)", () => 
         .map((r) => r.roundNo)
         .sort((a, b) => b - a)[0];
       expect(result.roundNo).toBe(latestUnsettled);
+    });
+
+    it("handles mini_a + goal3 round (no 13-match toto) without falling back to another round", () => {
+      const miniA1675: RoundRecord = {
+        ...seed.rounds.find((r) => r.lotteryType === "mini_a")!,
+        id: "round-1675-mini_a",
+        roundNo: 1675,
+        lotteryType: "mini_a",
+        isSettled: false,
+      };
+      const goal31675 = {
+        ...seed.goal3Rounds[0],
+        id: "round-1675-goal3",
+        roundNo: 1675,
+        isSettled: false,
+      };
+      const roundsWith1675 = [...seed.rounds, miniA1675];
+      const goal3With1675 = [...seed.goal3Rounds, goal31675];
+
+      const avail = getAvailableLotteryTypes(1675, roundsWith1675, goal3With1675);
+      expect(avail).toEqual(["mini_a", "goal3"]);
+      expect(formatRoundBadgeLabel(avail)).toBe("mini A + GOAL3");
+      expect(formatRoundBadgeLabel(["mini_a", "mini_b", "goal3"])).toBe("mini A/B + GOAL3");
+      expect(formatRoundBadgeLabel(["goal3"])).toBe("GOAL3単独");
+      expect(formatRoundBadgeLabel(["toto", "mini_a", "mini_b", "goal3"])).toBe("");
+
+      // persisted が "toto" でも、1675回に toto が無ければ同じ1675回の mini_a へ解決する
+      expect(
+        resolveInitialRoundSelection(roundsWith1675, goal3With1675, {
+          roundNo: 1675,
+          lotteryType: "toto",
+        })
+      ).toEqual({ roundNo: 1675, lotteryType: "mini_a" });
+
+      // persisted が "goal3" ならそのまま維持
+      expect(
+        resolveInitialRoundSelection(roundsWith1675, goal3With1675, {
+          roundNo: 1675,
+          lotteryType: "goal3",
+        })
+      ).toEqual({ roundNo: 1675, lotteryType: "goal3" });
+
+      expect(resolveValidLotteryType("mini_b", avail)).toBe("mini_a");
     });
   });
 

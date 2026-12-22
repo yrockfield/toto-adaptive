@@ -263,6 +263,67 @@ export function resolveRecordSettings(
 }
 
 /**
+ * 指定開催回にDB内で実際に存在するくじ種別を標準順（toto → mini_a → mini_b → goal3）で返す
+ */
+export function getAvailableLotteryTypes(
+  roundNo: number,
+  rounds: RoundRecord[],
+  goal3Rounds: Goal3RoundRecord[]
+): LotteryType[] {
+  const available: LotteryType[] = [];
+  if (rounds.some((r) => r.roundNo === roundNo && r.lotteryType === "toto")) {
+    available.push("toto");
+  }
+  if (rounds.some((r) => r.roundNo === roundNo && r.lotteryType === "mini_a")) {
+    available.push("mini_a");
+  }
+  if (rounds.some((r) => r.roundNo === roundNo && r.lotteryType === "mini_b")) {
+    available.push("mini_b");
+  }
+  if (goal3Rounds.some((g) => g.roundNo === roundNo)) {
+    available.push("goal3");
+  }
+  return available;
+}
+
+/**
+ * 希望のくじ種別が当該開催回に存在すればそのまま返し、無ければ存在する最初の種別へ解決する
+ */
+export function resolveValidLotteryType(
+  preferred: LotteryType | undefined,
+  available: LotteryType[]
+): LotteryType {
+  if (preferred && available.includes(preferred)) {
+    return preferred;
+  }
+  return available[0] ?? "toto";
+}
+
+/**
+ * 開催回セレクトボックス用の補足ラベル（全種別通常回は空文字、変則開催回は構成を明示）
+ */
+export function formatRoundBadgeLabel(available: LotteryType[]): string {
+  if (available.length === 0 || available.includes("toto")) {
+    return "";
+  }
+  const hasMiniA = available.includes("mini_a");
+  const hasMiniB = available.includes("mini_b");
+  const hasGoal3 = available.includes("goal3");
+
+  if (!hasMiniA && !hasMiniB && hasGoal3) {
+    return "GOAL3単独";
+  }
+
+  const parts: string[] = [];
+  if (hasMiniA && hasMiniB) parts.push("mini A/B");
+  else if (hasMiniA) parts.push("mini A");
+  else if (hasMiniB) parts.push("mini B");
+  if (hasGoal3) parts.push("GOAL3");
+
+  return parts.join(" + ");
+}
+
+/**
  * DB内のレコード群と保存済み選択状態から、初期表示すべき開催回・くじ種別を解決する
  */
 export function resolveInitialRoundSelection(
@@ -299,19 +360,13 @@ export function resolveInitialRoundSelection(
     chosenRoundNo = unsettledNos.length > 0 ? unsettledNos[0] : allRoundNos[0];
   }
 
-  const hasToto = rounds.some((r) => r.roundNo === chosenRoundNo);
-  const hasGoal3 = goal3Rounds.some((g) => g.roundNo === chosenRoundNo);
-
-  let chosenType: LotteryType =
+  const available = getAvailableLotteryTypes(chosenRoundNo, rounds, goal3Rounds);
+  const preferred: LotteryType | undefined =
     persisted?.lotteryType && VALID_LOTTERY_TYPES.includes(persisted.lotteryType)
       ? persisted.lotteryType
-      : "toto";
+      : undefined;
 
-  if (!hasToto && hasGoal3) {
-    chosenType = "goal3";
-  } else if (chosenType === "goal3" && !hasGoal3 && hasToto) {
-    chosenType = "toto";
-  }
+  const chosenType = resolveValidLotteryType(preferred, available);
 
   return { roundNo: chosenRoundNo, lotteryType: chosenType };
 }

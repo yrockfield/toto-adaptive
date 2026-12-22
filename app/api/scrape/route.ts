@@ -384,7 +384,12 @@ export async function GET(req: NextRequest) {
         salesAmount: livePayload.salesAmount,
         carryOver: livePayload.carryOver,
         matches: livePayload.matches,
+        miniAMatches: livePayload.miniAMatches,
+        miniBMatches: livePayload.miniBMatches,
+        miniASalesAmount: livePayload.miniASalesAmount,
+        miniBSalesAmount: livePayload.miniBSalesAmount,
         goal3Matches: livePayload.goal3Matches,
+        goal3SalesAmount: livePayload.goal3SalesAmount,
       });
     }
 

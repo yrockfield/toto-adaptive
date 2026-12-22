@@ -24,7 +24,13 @@ interface DataFetchModalProps {
     carryOver: number;
     deadline: string;
     matches: MatchData[];
+    miniAMatches?: MatchData[];
+    miniBMatches?: MatchData[];
+    miniASalesAmount?: number;
+    miniBSalesAmount?: number;
     goal3Matches?: [Goal3MatchData, Goal3MatchData, Goal3MatchData];
+    goal3SalesAmount?: number;
+    goal3CarryOver?: number;
   }) => Promise<void>;
 }
 
@@ -54,9 +60,23 @@ export function DataFetchModal({
   const [carryOver, setCarryOver] = useState<number>(0);
   const [deadline, setDeadline] = useState<string>("2026-11-14 13:50");
   const [previewMatches, setPreviewMatches] = useState<MatchData[]>([]);
+  const [miniAMatches, setMiniAMatches] = useState<MatchData[]>([]);
+  const [miniBMatches, setMiniBMatches] = useState<MatchData[]>([]);
+  const [miniASalesAmount, setMiniASalesAmount] = useState<number | undefined>(
+    undefined
+  );
+  const [miniBSalesAmount, setMiniBSalesAmount] = useState<number | undefined>(
+    undefined
+  );
   const [goal3Matches, setGoal3Matches] = useState<
     [Goal3MatchData, Goal3MatchData, Goal3MatchData] | undefined
   >(undefined);
+  const [goal3SalesAmount, setGoal3SalesAmount] = useState<number | undefined>(
+    undefined
+  );
+  const [goal3CarryOver, setGoal3CarryOver] = useState<number | undefined>(
+    undefined
+  );
   const [goal3TotoIndices, setGoal3TotoIndices] = useState<
     [number, number, number]
   >([2, 4, 5]);
@@ -75,7 +95,13 @@ export function DataFetchModal({
     if (isOpen) {
       setRoundNo(defaultNextRoundNo);
       setPreviewMatches([]);
+      setMiniAMatches([]);
+      setMiniBMatches([]);
+      setMiniASalesAmount(undefined);
+      setMiniBSalesAmount(undefined);
       setGoal3Matches(undefined);
+      setGoal3SalesAmount(undefined);
+      setGoal3CarryOver(undefined);
       setStatusMsg(null);
       setErrorMsg(null);
 
@@ -130,6 +156,14 @@ export function DataFetchModal({
         const fetchedMatches: MatchData[] = Array.isArray(item.matches)
           ? item.matches
           : [];
+        const fetchedMiniA: MatchData[] | undefined =
+          Array.isArray(item.miniAMatches) && item.miniAMatches.length > 0
+            ? item.miniAMatches
+            : undefined;
+        const fetchedMiniB: MatchData[] | undefined =
+          Array.isArray(item.miniBMatches) && item.miniBMatches.length > 0
+            ? item.miniBMatches
+            : undefined;
         const g3Matches:
           | [Goal3MatchData, Goal3MatchData, Goal3MatchData]
           | undefined =
@@ -144,7 +178,13 @@ export function DataFetchModal({
           carryOver: item.carryOver || 0,
           deadline: item.deadline || "2026-11-14 13:50",
           matches: fetchedMatches,
+          miniAMatches: fetchedMiniA,
+          miniBMatches: fetchedMiniB,
+          miniASalesAmount: item.miniASalesAmount,
+          miniBSalesAmount: item.miniBSalesAmount,
           goal3Matches: g3Matches,
+          goal3SalesAmount: item.goal3SalesAmount,
+          goal3CarryOver: item.goal3CarryOver,
         });
         registeredNos.push(item.roundNo);
       }
@@ -177,17 +217,35 @@ export function DataFetchModal({
       const data = await res.json();
       if (!res.ok || data.ok === false) {
         setPreviewMatches([]);
+        setMiniAMatches([]);
+        setMiniBMatches([]);
+        setMiniASalesAmount(undefined);
+        setMiniBSalesAmount(undefined);
         setGoal3Matches(undefined);
+        setGoal3SalesAmount(undefined);
+        setGoal3CarryOver(undefined);
         setErrorMsg(
           data.error || `第${rNo}回の公式データ取得に失敗しました。`
         );
         return;
       }
       const fetchedMatches: MatchData[] = data.matches || [];
+      const fetchedMiniA: MatchData[] = Array.isArray(data.miniAMatches)
+        ? data.miniAMatches
+        : [];
+      const fetchedMiniB: MatchData[] = Array.isArray(data.miniBMatches)
+        ? data.miniBMatches
+        : [];
       setSalesAmount(data.salesAmount || 515000000);
       setCarryOver(data.carryOver || 0);
       setDeadline(data.deadline || "2026-11-14 13:50");
       setPreviewMatches(fetchedMatches);
+      setMiniAMatches(fetchedMiniA);
+      setMiniBMatches(fetchedMiniB);
+      setMiniASalesAmount(data.miniASalesAmount);
+      setMiniBSalesAmount(data.miniBSalesAmount);
+      setGoal3SalesAmount(data.goal3SalesAmount);
+      setGoal3CarryOver(data.goal3CarryOver);
       if (
         Array.isArray(data.goal3TotoIndices) &&
         data.goal3TotoIndices.length === 3
@@ -270,7 +328,11 @@ export function DataFetchModal({
     }
   };
 
-  const canRegister = previewMatches.length > 0 || Boolean(goal3Matches);
+  const canRegister =
+    previewMatches.length > 0 ||
+    miniAMatches.length > 0 ||
+    miniBMatches.length > 0 ||
+    Boolean(goal3Matches);
 
   const handleConfirmRegister = async () => {
     if (!canRegister) return;
@@ -280,7 +342,13 @@ export function DataFetchModal({
       carryOver,
       deadline,
       matches: previewMatches,
+      miniAMatches: miniAMatches.length > 0 ? miniAMatches : undefined,
+      miniBMatches: miniBMatches.length > 0 ? miniBMatches : undefined,
+      miniASalesAmount,
+      miniBSalesAmount,
       goal3Matches,
+      goal3SalesAmount,
+      goal3CarryOver,
     });
     onClose();
   };
@@ -548,6 +616,59 @@ export function DataFetchModal({
                   </div>
                 </div>
               )}
+
+              {previewMatches.length === 0 &&
+                [
+                  { label: "mini toto-A組", list: miniAMatches },
+                  { label: "mini toto-B組", list: miniBMatches },
+                ]
+                  .filter((g) => g.list.length > 0)
+                  .map((group) => (
+                    <div
+                      key={group.label}
+                      className="border border-sky-500/30 rounded-xl overflow-hidden"
+                    >
+                      <div className="bg-slate-950 px-3 py-2 border-b border-slate-800 text-xs font-bold text-sky-300">
+                        {group.label} 指定試合プレビュー ({group.list.length}試合)
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
+                          <thead className="bg-slate-950/60">
+                            <tr className="border-b border-slate-800 text-slate-400">
+                              <th className="py-2 px-3">枠</th>
+                              <th className="py-2 px-3">対戦カード</th>
+                              <th className="py-2 px-3">公式投票率 [1 / 0 / 2]</th>
+                              <th className="py-2 px-3">直近xG (H - A)</th>
+                              <th className="py-2 px-3">被xGA (H - A)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800">
+                            {group.list.map((m) => (
+                              <tr key={`${group.label}-${m.matchIndex}`}>
+                                <td className="py-1.5 px-3 font-mono font-bold">
+                                  {m.matchIndex}
+                                </td>
+                                <td className="py-1.5 px-3 font-semibold text-slate-100">
+                                  {m.homeTeam} vs {m.awayTeam}
+                                </td>
+                                <td className="py-1.5 px-3 font-mono text-slate-300">
+                                  {m.features.marketVoteRate.join("% / ")}%
+                                </td>
+                                <td className="py-1.5 px-3 font-mono text-sky-300">
+                                  {m.features.homeXg.toFixed(2)} -{" "}
+                                  {m.features.awayXg.toFixed(2)}
+                                </td>
+                                <td className="py-1.5 px-3 font-mono text-slate-400">
+                                  {m.features.homeXga.toFixed(2)} -{" "}
+                                  {m.features.awayXga.toFixed(2)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ))}
 
               {goal3Matches && (
                 <div className="border border-indigo-500/30 rounded-xl overflow-hidden">

@@ -245,9 +245,20 @@ export function ResultModal({
           return;
         }
 
+        const sourceResults =
+          round.lotteryType === "mini_a" &&
+          Array.isArray(data.miniAResults) &&
+          data.miniAResults.length > 0
+            ? data.miniAResults
+            : round.lotteryType === "mini_b" &&
+              Array.isArray(data.miniBResults) &&
+              data.miniBResults.length > 0
+            ? data.miniBResults
+            : data.results || [];
+
         const byTeams = new Map<string, { score: string; result: Mark }>();
         const byIndex = new Map<number, { score: string; result: Mark }>();
-        for (const r of data.results || []) {
+        for (const r of sourceResults) {
           if (r.homeTeam && r.awayTeam) {
             byTeams.set(`${r.homeTeam}-${r.awayTeam}`, {
               score: r.score,

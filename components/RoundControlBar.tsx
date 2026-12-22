@@ -17,13 +17,18 @@ import {
   RoundRecord,
   StrategyStyle,
 } from "@/types/toto";
+import {
+  formatRoundBadgeLabel,
+  getAvailableLotteryTypes,
+} from "@/lib/roundState";
 
 interface RoundControlBarProps {
   selectedRoundNo: number;
   availableRoundNos: number[];
   rounds: RoundRecord[];
+  goal3Rounds: Goal3RoundRecord[];
   lotteryType: LotteryType;
-  isGoal3OnlyRound: boolean;
+  availableLotteryTypes: LotteryType[];
   activeRound?: RoundRecord;
   activeGoal3?: Goal3RoundRecord;
   isCurrentRoundLocked: boolean;
@@ -46,8 +51,9 @@ export function RoundControlBar({
   selectedRoundNo,
   availableRoundNos,
   rounds,
+  goal3Rounds,
   lotteryType,
-  isGoal3OnlyRound,
+  availableLotteryTypes,
   activeRound,
   activeGoal3,
   isCurrentRoundLocked,
@@ -90,22 +96,26 @@ export function RoundControlBar({
             className="bg-transparent text-xs sm:text-sm font-bold text-slate-100 focus:outline-none cursor-pointer flex-1 min-w-0"
           >
             {availableRoundNos.map((rNo) => {
-              const hasToto = rounds.some((r) => r.roundNo === rNo);
+              const avail = getAvailableLotteryTypes(rNo, rounds, goal3Rounds);
+              const badge = formatRoundBadgeLabel(avail);
               return (
                 <option key={rNo} value={rNo} className="bg-slate-900">
-                  第{rNo}回{!hasToto ? " (GOAL3単独)" : ""}
+                  第{rNo}回{badge ? ` (${badge})` : ""}
                 </option>
               );
             })}
           </select>
           <span className="text-[11px] text-slate-400 shrink-0 font-mono">
-            {lotteryType === "goal3"
-              ? `${(
-                  (activeGoal3?.salesAmount ?? 36000000) / 10000
-                ).toLocaleString()}万`
-              : `${(
-                  (activeRound?.salesAmount ?? 480000000) / 100000000
-                ).toFixed(1)}億`}
+            {(() => {
+              const sales =
+                lotteryType === "goal3"
+                  ? activeGoal3?.salesAmount ?? 36000000
+                  : activeRound?.salesAmount ??
+                    (lotteryType === "toto" ? 480000000 : 45000000);
+              return sales < 100000000
+                ? `${Math.round(sales / 10000).toLocaleString()}万`
+                : `${(sales / 100000000).toFixed(1)}億`;
+            })()}
           </span>
         </div>
 
@@ -119,23 +129,24 @@ export function RoundControlBar({
               { id: "goal3", label: "GOAL3" },
             ] as { id: LotteryType; label: string }[]
           ).map((item) => {
-            const disabledForGoal3Only =
-              isGoal3OnlyRound && item.id !== "goal3";
+            const isUnavailable =
+              availableLotteryTypes.length > 0 &&
+              !availableLotteryTypes.includes(item.id);
             return (
               <button
                 key={item.id}
                 type="button"
-                disabled={disabledForGoal3Only}
+                disabled={isUnavailable}
                 title={
-                  disabledForGoal3Only
-                    ? `第${selectedRoundNo}回はtotoGOAL3単独開催回です`
+                  isUnavailable
+                    ? `第${selectedRoundNo}回は ${item.label} の販売がありません`
                     : undefined
                 }
                 onClick={() => onSelectLottery(item.id)}
                 className={`py-1.5 rounded text-xs font-semibold transition ${
                   lotteryType === item.id
                     ? "bg-indigo-600 text-white shadow-sm"
-                    : disabledForGoal3Only
+                    : isUnavailable
                     ? "text-slate-600 cursor-not-allowed opacity-45"
                     : "text-slate-400 hover:text-slate-200"
                 }`}

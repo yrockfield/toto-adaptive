@@ -29,6 +29,8 @@ export interface OfficialResultsApiPayload {
   goal3FirstPayout?: number;
   goal3SecondPayout?: number;
   results?: OfficialMatchResultItem[];
+  miniAResults?: OfficialMatchResultItem[];
+  miniBResults?: OfficialMatchResultItem[];
   goal3Scores?: GoalScorePick[];
 }
 
@@ -56,11 +58,28 @@ export function applyOfficialResultsToRound(
   round: RoundRecord,
   payload: OfficialResultsApiPayload
 ): RoundRecord | null {
-  if (!payload.hasOfficialResults || !Array.isArray(payload.results)) {
+  if (!payload.hasOfficialResults) {
     return null;
   }
-  const offset = round.lotteryType === "mini_b" ? 5 : 0;
-  const relevant = payload.results.slice(offset, offset + round.matches.length);
+
+  let relevant: OfficialMatchResultItem[] = [];
+  if (
+    round.lotteryType === "mini_a" &&
+    Array.isArray(payload.miniAResults) &&
+    payload.miniAResults.length >= round.matches.length
+  ) {
+    relevant = payload.miniAResults.slice(0, round.matches.length);
+  } else if (
+    round.lotteryType === "mini_b" &&
+    Array.isArray(payload.miniBResults) &&
+    payload.miniBResults.length >= round.matches.length
+  ) {
+    relevant = payload.miniBResults.slice(0, round.matches.length);
+  } else if (Array.isArray(payload.results)) {
+    const offset = round.lotteryType === "mini_b" ? 5 : 0;
+    relevant = payload.results.slice(offset, offset + round.matches.length);
+  }
+
   if (relevant.length < round.matches.length) {
     return null;
   }

@@ -24,8 +24,11 @@ import {
   OfficialResultsApiPayload,
 } from "@/lib/batchSync";
 import {
+  formatRoundBadgeLabel,
+  getAvailableLotteryTypes,
   loadPersistedSelection,
   resolveInitialRoundSelection,
+  resolveValidLotteryType,
   savePersistedSelection,
 } from "@/lib/roundState";
 import { learnFromSettledRounds } from "@/lib/engines/adaptive";
@@ -153,17 +156,21 @@ export default function SettlePage() {
     return Array.from(set).sort((a, b) => b - a);
   }, [rounds, goal3Rounds]);
 
-  const isGoal3OnlyRound = useMemo(() => {
-    const hasToto = rounds.some((r) => r.roundNo === selectedRoundNo);
-    const hasGoal3 = goal3Rounds.some((g) => g.roundNo === selectedRoundNo);
-    return !hasToto && hasGoal3;
-  }, [rounds, goal3Rounds, selectedRoundNo]);
+  const availableLotteryTypes = useMemo(
+    () => getAvailableLotteryTypes(selectedRoundNo, rounds, goal3Rounds),
+    [selectedRoundNo, rounds, goal3Rounds]
+  );
 
   useEffect(() => {
-    if (isGoal3OnlyRound && lotteryType !== "goal3") {
-      setLotteryType("goal3");
+    if (
+      availableLotteryTypes.length > 0 &&
+      !availableLotteryTypes.includes(lotteryType)
+    ) {
+      setLotteryType(
+        resolveValidLotteryType(lotteryType, availableLotteryTypes)
+      );
     }
-  }, [isGoal3OnlyRound, lotteryType]);
+  }, [availableLotteryTypes, lotteryType]);
 
   const targetGoal3 = useMemo(() => {
     return goal3Rounds.find((g) => g.roundNo === selectedRoundNo);
@@ -200,12 +207,13 @@ export default function SettlePage() {
 
   const handleRoundSelect = (nextRoundNo: number) => {
     setSelectedRoundNo(nextRoundNo);
-    const hasToto = rounds.some((r) => r.roundNo === nextRoundNo);
-    const hasGoal3 = goal3Rounds.some((g) => g.roundNo === nextRoundNo);
-    if (!hasToto && hasGoal3) {
-      setLotteryType("goal3");
-    } else if (lotteryType === "goal3" && !hasGoal3 && hasToto) {
-      setLotteryType("toto");
+    const nextAvailable = getAvailableLotteryTypes(
+      nextRoundNo,
+      rounds,
+      goal3Rounds
+    );
+    if (nextAvailable.length > 0 && !nextAvailable.includes(lotteryType)) {
+      setLotteryType(resolveValidLotteryType(lotteryType, nextAvailable));
     }
   };
 
@@ -271,18 +279,23 @@ export default function SettlePage() {
               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-bold text-slate-100 focus:outline-none cursor-pointer"
             >
               {availableRoundNos.map((rNo) => {
-                const totoRec = rounds.find(
-                  (r) => r.roundNo === rNo && r.lotteryType === "toto"
+                const avail = getAvailableLotteryTypes(
+                  rNo,
+                  rounds,
+                  goal3Rounds
                 );
+                const badge = formatRoundBadgeLabel(avail);
+                const roundRecs = rounds.filter((r) => r.roundNo === rNo);
                 const g3Rec = goal3Rounds.find((g) => g.roundNo === rNo);
-                const isG3Only = !totoRec && !!g3Rec;
-                const isSettled = totoRec
-                  ? totoRec.isSettled
-                  : g3Rec?.isSettled ?? false;
+                const isSettled =
+                  roundRecs.length > 0
+                    ? roundRecs.every((r) => r.isSettled) &&
+                      (g3Rec ? g3Rec.isSettled : true)
+                    : g3Rec?.isSettled ?? false;
                 const settledLabel = isSettled ? "✓ 確定済" : "● 未確定";
                 return (
                   <option key={rNo} value={rNo} className="bg-slate-900">
-                    第{rNo}回 ({isG3Only ? `GOAL3単独・${settledLabel}` : settledLabel})
+                    第{rNo}回 ({badge ? `${badge}・${settledLabel}` : settledLabel})
                   </option>
                 );
               })}
@@ -303,23 +316,24 @@ export default function SettlePage() {
                   { id: "goal3", label: "GOAL3" },
                 ] as { id: LotteryType; label: string }[]
               ).map((item) => {
-                const disabledForGoal3Only =
-                  isGoal3OnlyRound && item.id !== "goal3";
+                const isUnavailable =
+                  availableLotteryTypes.length > 0 &&
+                  !availableLotteryTypes.includes(item.id);
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    disabled={disabledForGoal3Only}
+                    disabled={isUnavailable}
                     title={
-                      disabledForGoal3Only
-                        ? `第${selectedRoundNo}回はtotoGOAL3単独開催回です`
+                      isUnavailable
+                        ? `第${selectedRoundNo}回は ${item.label} の販売がありません`
                         : undefined
                     }
                     onClick={() => setLotteryType(item.id)}
                     className={`py-1.5 rounded text-xs font-semibold transition ${
                       lotteryType === item.id
                         ? "bg-indigo-600 text-white shadow-sm"
-                        : disabledForGoal3Only
+                        : isUnavailable
                         ? "text-slate-600 cursor-not-allowed opacity-45"
                         : "text-slate-400 hover:text-slate-200"
                     }`}
