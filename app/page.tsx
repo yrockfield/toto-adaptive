@@ -79,6 +79,8 @@ export default function HomePage() {
   const [regeneratingTarget, setRegeneratingTarget] = useState<
     number | "all" | null
   >(null);
+  const [fetchingTacticalIntel, setFetchingTacticalIntel] =
+    useState<boolean>(false);
   const [aiVariationSeed, setAiVariationSeed] = useState<number>(1);
   const [showAdvancedControls, setShowAdvancedControls] =
     useState<boolean>(false);
@@ -725,6 +727,116 @@ export default function HomePage() {
     await recomputeCurrentRound(budget, strategy, nextMatches);
   };
 
+  // 戦術インテル（直近5試合・予想布陣・プレイスタイル・相性）の取得＆開催回レコードへキャッシュ保存
+  const handleFetchTacticalIntel = async (forceRefresh: boolean = false) => {
+    if (!activeRound || isRoundLocked(activeRound)) {
+      setRetrainToast(
+        `第${selectedRoundNo}回は投票済みまたは結果確定済みのため、戦術情報の更新はできません（ロック中）。`
+      );
+      setTimeout(() => setRetrainToast(null), 3000);
+      return;
+    }
+
+    setFetchingTacticalIntel(true);
+    try {
+      const savedApiKey =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("toto_gemini_api_key") || ""
+          : "";
+      const modelToUse =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("toto_gemini_selected_model") ||
+            "gemini-3.8-flash"
+          : "gemini-3.8-flash";
+
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (savedApiKey.trim()) {
+        headers["x-gemini-api-key"] = savedApiKey.trim();
+      }
+
+      // 13試合 toto レコードがあればそれを基準に一括取得し、mini_a / mini_b にも同一カードを反映
+      const sourceRound =
+        rounds.find(
+          (r) => r.roundNo === selectedRoundNo && r.lotteryType === "toto"
+        ) || activeRound;
+
+      const res = await fetch("/api/tactical-intel", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          roundNo: selectedRoundNo,
+          matches: sourceRound.matches.map((m) => ({
+            matchIndex: m.matchIndex,
+            homeTeam: m.homeTeam,
+            awayTeam: m.awayTeam,
+            matchDateTime: m.matchDateTime,
+            features: m.features,
+          })),
+          model: modelToUse,
+          forceRefresh,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data?.ok || !data.intelByMatch) {
+        setRetrainToast(
+          data?.error || "戦術・直近戦績の取得に失敗しました。"
+        );
+        setTimeout(() => setRetrainToast(null), 3500);
+        return;
+      }
+
+      const intelByTeams = new Map<string, MatchData["tacticalIntel"]>();
+      for (const m of sourceRound.matches) {
+        const intel = data.intelByMatch[m.matchIndex];
+        if (intel) {
+          intelByTeams.set(`${m.homeTeam}-${m.awayTeam}`, intel);
+        }
+      }
+
+      const targetRounds = rounds.filter(
+        (r) => r.roundNo === selectedRoundNo && !isRoundLocked(r)
+      );
+      const updatedRecords: RoundRecord[] = targetRounds.map((r) => ({
+        ...r,
+        matches: r.matches.map((m) => {
+          const found =
+            intelByTeams.get(`${m.homeTeam}-${m.awayTeam}`) ||
+            (r.id === sourceRound.id
+              ? data.intelByMatch[m.matchIndex]
+              : undefined);
+          return found ? { ...m, tacticalIntel: found } : m;
+        }),
+      }));
+
+      if (updatedRecords.length > 0) {
+        await saveRoundsBatch(updatedRecords);
+        setRounds((prev) =>
+          prev.map((r) => {
+            const u = updatedRecords.find((item) => item.id === r.id);
+            return u ?? r;
+          })
+        );
+      }
+
+      const sourceLabel =
+        data.source === "gemini-search-grounding"
+          ? `Google検索グラウンディング${data.cached ? "（キャッシュ）" : ""}`
+          : "ローカル戦術辞書（フォールバック）";
+      setRetrainToast(
+        `第${selectedRoundNo}回の直近戦績・予想フォーメーション・スタイル相性を取得しました（${sourceLabel}）`
+      );
+      setTimeout(() => setRetrainToast(null), 4000);
+    } catch (err) {
+      setRetrainToast(`戦術情報取得エラー: ${String(err)}`);
+      setTimeout(() => setRetrainToast(null), 3500);
+    } finally {
+      setFetchingTacticalIntel(false);
+    }
+  };
+
   // AI経由での予想(勝率・推奨マーク / GOAL3得点ピック)およびAI判定理由の取得・再生成
   const handleRegenerateAiPredictions = async (
     targetMatchIndex?: number,
@@ -1284,6 +1396,8 @@ export default function HomePage() {
             onUpdateMatchFeature={handleUpdateMatchFeature}
             onRegenerateAiPredictions={handleRegenerateAiPredictions}
             regeneratingTarget={regeneratingTarget}
+            onFetchTacticalIntel={handleFetchTacticalIntel}
+            fetchingTacticalIntel={fetchingTacticalIntel}
           />
           <AiCommentaryPanel
             round={activeRound}

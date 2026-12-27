@@ -5,13 +5,15 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Compass,
   Copy,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
-import { Mark, MatchData, RoundRecord } from "@/types/toto";
+import { FormResult, Mark, MatchData, MatchTacticalIntel, RoundRecord } from "@/types/toto";
 import { formatKickoffCompact } from "@/lib/roundState";
+import { PLAY_STYLE_LABELS } from "@/lib/tactical/intelProvider";
 
 interface MatchAnalysisTableProps {
   round: RoundRecord;
@@ -33,6 +35,98 @@ interface MatchAnalysisTableProps {
     apiKey?: string
   ) => Promise<void>;
   regeneratingTarget?: number | "all" | null;
+  onFetchTacticalIntel?: (forceRefresh?: boolean) => Promise<void>;
+  fetchingTacticalIntel?: boolean;
+}
+
+function FormDots({ form, label }: { form: FormResult[]; label: string }) {
+  if (form.length === 0) return null;
+  return (
+    <span className="inline-flex items-center gap-0.5" title={`${label}直近${form.length}戦: ${form.join("-")}`}>
+      {form.map((f, i) => (
+        <span
+          key={i}
+          className={`w-1.5 h-1.5 rounded-full inline-block ${
+            f === "W"
+              ? "bg-emerald-400"
+              : f === "D"
+              ? "bg-amber-400"
+              : "bg-rose-400"
+          }`}
+        />
+      ))}
+    </span>
+  );
+}
+
+function TacticalCompactBadges({
+  intel,
+  homeTeam,
+  awayTeam,
+}: {
+  intel?: MatchTacticalIntel;
+  homeTeam: string;
+  awayTeam: string;
+}) {
+  if (!intel) return null;
+  const hStyles = intel.home.playStyleTags
+    .map((t) => PLAY_STYLE_LABELS[t])
+    .join("・");
+  const aStyles = intel.away.playStyleTags
+    .map((t) => PLAY_STYLE_LABELS[t])
+    .join("・");
+  const tooltip = [
+    `${homeTeam}: ${intel.home.expectedFormation} (${hStyles})`,
+    `${awayTeam}: ${intel.away.expectedFormation} (${aStyles})`,
+    intel.matchupSummary,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const advBadge =
+    intel.matchupAdvantage === "home"
+      ? {
+          text: "H相性○",
+          cls: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+        }
+      : intel.matchupAdvantage === "away"
+      ? {
+          text: "A相性○",
+          cls: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+        }
+      : {
+          text: "相性均衡",
+          cls: "bg-slate-800/80 text-slate-400 border-slate-700",
+        };
+
+  return (
+    <div className="mt-1 space-y-0.5" title={tooltip}>
+      <div className="flex items-center gap-1 flex-wrap text-[10px] font-mono leading-none">
+        <span className="text-slate-400">
+          {intel.home.expectedFormation} / {intel.away.expectedFormation}
+        </span>
+        <span className={`px-1 py-0.5 rounded border text-[9px] font-sans font-semibold ${advBadge.cls}`}>
+          {advBadge.text}
+        </span>
+      </div>
+      {(intel.home.recentForm.length > 0 || intel.away.recentForm.length > 0) && (
+        <div className="flex items-center gap-1.5 text-[9px] text-slate-500 font-mono">
+          {intel.home.recentForm.length > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <span>H:</span>
+              <FormDots form={intel.home.recentForm} label={homeTeam} />
+            </span>
+          )}
+          {intel.away.recentForm.length > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <span>A:</span>
+              <FormDots form={intel.away.recentForm} label={awayTeam} />
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function formatYenCompact(amount: number): string {
@@ -245,6 +339,8 @@ export function MatchAnalysisTable({
   onUpdateMatchFeature,
   onRegenerateAiPredictions,
   regeneratingTarget,
+  onFetchTacticalIntel,
+  fetchingTacticalIntel = false,
 }: MatchAnalysisTableProps) {
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [expandedMobileIdx, setExpandedMobileIdx] = useState<number | null>(
@@ -328,6 +424,28 @@ export function MatchAnalysisTable({
             <span className="hidden sm:inline-block px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
               高妙味
             </span>
+            {onFetchTacticalIntel && (
+              <button
+                type="button"
+                onClick={() => onFetchTacticalIntel(false)}
+                disabled={fetchingTacticalIntel || isLocked}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 text-xs font-semibold inline-flex items-center gap-1 shadow-sm transition disabled:opacity-40 disabled:cursor-not-allowed"
+                title={
+                  isLocked
+                    ? "投票済みまたは結果確定済みのため戦術情報を更新できません"
+                    : "Google検索グラウンディングで直近5試合・予想布陣・スタイル相性を一括取得します"
+                }
+              >
+                <Compass
+                  className={`w-3.5 h-3.5 ${
+                    fetchingTacticalIntel ? "animate-spin" : ""
+                  }`}
+                />
+                <span>
+                  {fetchingTacticalIntel ? "戦術取得中..." : "戦術・直近戦績取得"}
+                </span>
+              </button>
+            )}
             {onRegenerateAiPredictions && (
               <button
                 type="button"
@@ -406,6 +524,11 @@ export function MatchAnalysisTable({
                       <div className="text-[10px] font-mono text-slate-400 mt-0.5">
                         {formatKickoffCompact(m.matchDateTime)}
                       </div>
+                      <TacticalCompactBadges
+                        intel={m.tacticalIntel}
+                        homeTeam={m.homeTeam}
+                        awayTeam={m.awayTeam}
+                      />
                       <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                         {tag === "overpopular" && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold">
@@ -668,6 +791,11 @@ export function MatchAnalysisTable({
                         <div className="text-[10px] font-mono text-slate-400 mt-0.5">
                           {formatKickoffCompact(m.matchDateTime)}
                         </div>
+                        <TacticalCompactBadges
+                          intel={m.tacticalIntel}
+                          homeTeam={m.homeTeam}
+                          awayTeam={m.awayTeam}
+                        />
                       </td>
                       <td className="py-2.5 px-2 font-mono text-[11px] leading-tight">
                         <div className="font-semibold text-sky-200">

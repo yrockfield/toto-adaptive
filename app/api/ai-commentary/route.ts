@@ -14,7 +14,23 @@ import {
   synthesizeAiMatchPrediction,
 } from "@/lib/ai/synthesizer";
 import { callGeminiTextWithSdk } from "@/lib/ai/geminiClient";
+import { PLAY_STYLE_LABELS } from "@/lib/tactical/intelProvider";
 import { logStructured } from "@/lib/logger";
+
+function formatTacticalIntelForPrompt(m: MatchWithPred): string {
+  const ti = m.tacticalIntel;
+  if (!ti) return "";
+  const hForm = ti.home.recentForm.length > 0 ? ti.home.recentForm.join("") : "不明";
+  const aForm = ti.away.recentForm.length > 0 ? ti.away.recentForm.join("") : "不明";
+  const hStyles = ti.home.playStyleTags.map((t) => PLAY_STYLE_LABELS[t]).join("/");
+  const aStyles = ti.away.playStyleTags.map((t) => PLAY_STYLE_LABELS[t]).join("/");
+  const restPart =
+    typeof ti.home.daysSinceLastMatch === "number" &&
+    typeof ti.away.daysSinceLastMatch === "number"
+      ? ` | 休養=H中${ti.home.daysSinceLastMatch}日/A中${ti.away.daysSinceLastMatch}日`
+      : "";
+  return ` | 直近5戦=H:${hForm}/A:${aForm} | 予想布陣=${ti.home.expectedFormation} vs ${ti.away.expectedFormation} | スタイル=H[${hStyles}] vs A[${aStyles}]${restPart} | 相性(${ti.matchupAdvantage}:${ti.matchupScore})=${ti.matchupSummary}`;
+}
 
 /**
  * Gemini API 呼び出しヘルパー（公式 @google/genai SDK 経由）
@@ -178,7 +194,7 @@ export async function POST(req: NextRequest) {
         const matchLines = targetMatches
           .map(
             (m) =>
-              `枠${m.matchIndex}: ${m.homeTeam}(H) vs ${m.awayTeam}(A) | xG=${m.features.homeXg}-${m.features.awayXg} | 被xGA=${m.features.homeXga}-${m.features.awayXga} | 投票率=[${m.features.marketVoteRate.join(",")}] | 現在の推奨マーク数=${m.adaptive.recommendedMarks.length}個 | 現在の統計判定=${m.adaptive.analysisReason}`
+              `枠${m.matchIndex}: ${m.homeTeam}(H) vs ${m.awayTeam}(A) | xG=${m.features.homeXg}-${m.features.awayXg} | 被xGA=${m.features.homeXga}-${m.features.awayXga} | 投票率=[${m.features.marketVoteRate.join(",")}] | 現在の推奨マーク数=${m.adaptive.recommendedMarks.length}個 | 現在の統計判定=${m.adaptive.analysisReason}${formatTacticalIntelForPrompt(m)}`
           )
           .join("\n");
 
@@ -601,7 +617,7 @@ ${g3SummaryLines}
     const matchSummaryLines = matches
       .map(
         (m) =>
-          `枠${m.matchIndex}: ${m.homeTeam}(H) vs ${m.awayTeam}(A) | 直近xG=${m.features.homeXg}-${m.features.awayXg} (被xGA=${m.features.homeXga}/${m.features.awayXga}) | 公式投票率=[1:${m.features.marketVoteRate[0]}%, 0:${m.features.marketVoteRate[1]}%, 2:${m.features.marketVoteRate[2]}%] | Adaptive勝率=[1:${m.adaptive.probabilities[0]}%, 0:${m.adaptive.probabilities[1]}%, 2:${m.adaptive.probabilities[2]}%] | Edge=${m.adaptive.edgeRatio}x (Gap=${m.adaptive.maxGap}%) | Baseline推奨=[${m.baseline.recommendedMarks.join(",")}] -> Adaptive推奨=[${m.adaptive.recommendedMarks.join(",")}] | 判定=${m.adaptive.analysisReason}`
+          `枠${m.matchIndex}: ${m.homeTeam}(H) vs ${m.awayTeam}(A) | 直近xG=${m.features.homeXg}-${m.features.awayXg} (被xGA=${m.features.homeXga}/${m.features.awayXga}) | 公式投票率=[1:${m.features.marketVoteRate[0]}%, 0:${m.features.marketVoteRate[1]}%, 2:${m.features.marketVoteRate[2]}%] | Adaptive勝率=[1:${m.adaptive.probabilities[0]}%, 0:${m.adaptive.probabilities[1]}%, 2:${m.adaptive.probabilities[2]}%] | Edge=${m.adaptive.edgeRatio}x (Gap=${m.adaptive.maxGap}%) | Baseline推奨=[${m.baseline.recommendedMarks.join(",")}] -> Adaptive推奨=[${m.adaptive.recommendedMarks.join(",")}] | 判定=${m.adaptive.analysisReason}${formatTacticalIntelForPrompt(m)}`
       )
       .join("\n");
 

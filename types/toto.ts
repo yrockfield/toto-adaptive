@@ -1,6 +1,37 @@
 export type LotteryType = "toto" | "mini_a" | "mini_b" | "goal3";
 export type Mark = "1" | "0" | "2";
 export type StrategyStyle = "solid" | "balance" | "value";
+export type FormResult = "W" | "D" | "L";
+export type PlayStyleTag =
+  | "possession"
+  | "high_press"
+  | "counter"
+  | "wing_cross"
+  | "set_piece"
+  | "low_block"
+  | "direct";
+
+export interface TeamTacticalProfile {
+  recentForm: FormResult[]; // 直近最大5試合（古い→新しい順、例: ["W","D","L","W","W"]）
+  recentGoalsFor?: number;
+  recentGoalsAgainst?: number;
+  daysSinceLastMatch?: number; // 前戦からの休養日数（中何日）
+  expectedFormation: string; // 例: "3-4-2-1", "4-2-3-1"
+  playStyleTags: PlayStyleTag[]; // 主要プレイスタイル（最大3つ）
+  keyAbsences?: string[]; // 主力欠場・出場停止
+  summaryNote?: string;
+}
+
+export interface MatchTacticalIntel {
+  home: TeamTacticalProfile;
+  away: TeamTacticalProfile;
+  matchupAdvantage: "home" | "away" | "even";
+  matchupScore: number; // -1.0 (アウェイ有利) 〜 +1.0 (ホーム有利)
+  drawTendencyDelta?: number; // ミラーゲーム・撤退戦によるドロー傾向補正 (-0.1〜+0.1)
+  matchupSummary: string;
+  source: "gemini-search-grounding" | "local-heuristic" | "api-football";
+  fetchedAt: string;
+}
 
 // --- 試合単体のデータ ---
 export interface MatchData {
@@ -17,6 +48,9 @@ export interface MatchData {
     homeXga: number; // ホームの被ゴール期待値
     awayXga: number; // アウェイの被ゴール期待値
   };
+
+  // 戦術・直近戦績インテル（Phase 1: Gemini Search Grounding / 将来: 外部API併用）
+  tacticalIntel?: MatchTacticalIntel;
 
   // 試合結果（確定後に格納）
   actual?: {
