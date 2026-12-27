@@ -11,6 +11,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { Goal3RoundRecord, Goal3TeamData, GoalScorePick } from "@/types/toto";
+import { computeGoal3EvSummaryForMatches } from "@/lib/engines/goal3EvOptimizer";
 
 interface Goal3PredictionCardProps {
   goal3Record: Goal3RoundRecord;
@@ -78,6 +79,13 @@ export function Goal3PredictionCard({
   const activeDividends = isAdaptive
     ? goal3Record.estDividends
     : goal3Record.baselineEstDividends;
+  const evSummary =
+    goal3Record.evSummary ??
+    computeGoal3EvSummaryForMatches(
+      goal3Record.matches,
+      goal3Record.salesAmount,
+      goal3Record.carryOver
+    );
 
   const totalMouths = activeCombs.length;
   const totalCost = totalMouths * 100;
@@ -278,6 +286,32 @@ export function Goal3PredictionCard({
                     {formatYenCompact(goal3Record.estDividends.secondPrize.max)}
                   </span>
                 </div>
+              </div>
+            </div>
+
+            <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-400 font-sans">
+                  1等+2等 期待回収率(EV):
+                </span>
+                <span
+                  className={`font-bold px-1.5 py-0.5 rounded border ${
+                    evSummary.expectedRoi >= 100
+                      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                      : "bg-slate-950 text-purple-200 border-slate-800"
+                  }`}
+                >
+                  {evSummary.expectedRoi.toFixed(1)}%
+                </span>
+              </div>
+              <div className="text-slate-400">
+                2等以上確率{" "}
+                <span className="text-indigo-300 font-semibold">
+                  {evSummary.secondOrBetterProb.toFixed(1)}%
+                </span>
+                <span className="text-slate-500 ml-1.5">
+                  (1等 {evSummary.firstPrizeProb.toFixed(2)}%)
+                </span>
               </div>
             </div>
           </div>

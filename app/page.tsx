@@ -48,6 +48,7 @@ import {
   expandGoal3Combinations,
   simulateGoal3DividendRange,
 } from "@/lib/engines/goal3Dividend";
+import { computeGoal3EvSummaryForMatches } from "@/lib/engines/goal3EvOptimizer";
 import {
   buildGoal3MatchesForRound,
   OFFICIAL_ROUNDS_CATALOG,
@@ -250,6 +251,7 @@ export default function HomePage() {
           combinations: gOut.combinations,
           baselineEstDividends: gOut.baselineEstDividends,
           estDividends: gOut.estDividends,
+          evSummary: gOut.evSummary,
         };
         await saveGoal3Round(updatedG);
         setGoal3Rounds((prev) =>
@@ -698,6 +700,7 @@ export default function HomePage() {
         combinations: g3Out.combinations,
         baselineEstDividends: g3Out.baselineEstDividends,
         estDividends: g3Out.estDividends,
+        evSummary: g3Out.evSummary,
         isSettled: false,
       });
       registeredTypes.push("goal3");
@@ -879,6 +882,7 @@ export default function HomePage() {
           combinations: gOut.combinations,
           baselineEstDividends: gOut.baselineEstDividends,
           estDividends: gOut.estDividends,
+          evSummary: gOut.evSummary,
         };
         await saveGoal3Round(updatedG3);
         setGoal3Rounds((prev) =>
@@ -1129,6 +1133,11 @@ export default function HomePage() {
           activeGoal3.salesAmount,
           activeGoal3.carryOver
         );
+        const evSummary = computeGoal3EvSummaryForMatches(
+          clonedMatches,
+          activeGoal3.salesAmount,
+          activeGoal3.carryOver
+        );
 
         const updatedGoal3: Goal3RoundRecord = {
           ...activeGoal3,
@@ -1136,6 +1145,7 @@ export default function HomePage() {
           matches: clonedMatches,
           combinations,
           estDividends,
+          evSummary,
         };
 
         await saveGoal3Round(updatedGoal3);
@@ -1404,6 +1414,11 @@ export default function HomePage() {
       activeGoal3.salesAmount,
       activeGoal3.carryOver
     );
+    const evSummary = computeGoal3EvSummaryForMatches(
+      clonedMatches,
+      activeGoal3.salesAmount,
+      activeGoal3.carryOver
+    );
 
     const updated: Goal3RoundRecord = {
       ...activeGoal3,
@@ -1411,6 +1426,7 @@ export default function HomePage() {
       matches: clonedMatches,
       combinations,
       estDividends,
+      evSummary,
     };
 
     await saveGoal3Round(updated);

@@ -1,5 +1,6 @@
 import {
   AdaptiveLearningSummary,
+  Goal3EvSummary,
   Goal3MatchData,
   Goal3RoundRecord,
   GoalScorePick,
@@ -20,6 +21,7 @@ import {
   expandGoal3Combinations,
   simulateGoal3DividendRange,
 } from "./goal3Dividend";
+import { optimizeGoal3PicksForEv } from "./goal3EvOptimizer";
 import {
   calcGoal3PairScoreProbabilities,
   calcGoal3ScoreProbabilities,
@@ -443,6 +445,7 @@ export function runGoal3PredictionEngine(
     firstPrize: { min: number; median: number; max: number };
     secondPrize: { min: number; median: number; max: number };
   };
+  evSummary: Goal3EvSummary;
 } {
   const { doubles, triples } = calcBudgetMultiSlots(budget, 6, strategy);
 
@@ -656,8 +659,24 @@ export function runGoal3PredictionEngine(
     adaptPicksList.push(adaptPickRes.picks);
   });
 
+  // 1等(30%) + 2等(20%, 重複当選含む) の合計期待回収率 EV 最適化
+  const { optimizedPicks, evSummary } = optimizeGoal3PicksForEv(
+    adaptPicksList,
+    cloned,
+    flatTeams.map((ft) => ft.adaptProbs),
+    salesAmount,
+    carryOver,
+    budget,
+    strategy
+  );
+
+  flatTeams.forEach((ft, idx) => {
+    const teamObj = cloned[ft.matchIdx][ft.side];
+    teamObj.recommendedPicks = optimizedPicks[idx];
+  });
+
   const baselineCombinations = expandGoal3Combinations(basePicksList);
-  const combinations = expandGoal3Combinations(adaptPicksList);
+  const combinations = expandGoal3Combinations(optimizedPicks);
 
   const baselineEstDividends = simulateGoal3DividendRange(
     baselineCombinations,
@@ -678,6 +697,7 @@ export function runGoal3PredictionEngine(
     combinations,
     baselineEstDividends,
     estDividends,
+    evSummary,
   };
 }
 

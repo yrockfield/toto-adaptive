@@ -171,6 +171,13 @@ export interface Goal3MatchData {
   tacticalIntel?: MatchTacticalIntel;
 }
 
+export interface Goal3EvSummary {
+  expectedRoi: number; // 期待回収率 (%) (1等 + 2等重複当選含む)
+  expectedPayout: number; // 期待払戻金額 (円)
+  firstPrizeProb: number; // 1等的中確率 (%)
+  secondOrBetterProb: number; // 1等または2等的中確率 (%)
+}
+
 export interface Goal3RoundRecord {
   id: string; // 例: "round-1670-goal3"
   roundNo: number;
@@ -195,6 +202,7 @@ export interface Goal3RoundRecord {
     firstPrize: { min: number; median: number; max: number }; // 1等 (6チーム全的中: 原資30%)
     secondPrize: { min: number; median: number; max: number }; // 2等 (1チーム外れ: 原資20%)
   };
+  evSummary?: Goal3EvSummary;
 
   // 投票済み（購入済み）スナップショット
   isPurchased?: boolean;
