@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Compass,
   Copy,
   RefreshCw,
   Wand2,
@@ -21,6 +22,8 @@ interface Goal3PredictionCardProps {
   ) => void;
   onRegenerateAiPredictions?: (targetTeamSlotIndex?: number) => Promise<void>;
   regeneratingTarget?: number | "all" | null;
+  onFetchTacticalIntel?: (forceRefresh?: boolean) => Promise<void>;
+  fetchingTacticalIntel?: boolean;
 }
 
 function formatYenCompact(amount: number): string {
@@ -37,6 +40,8 @@ export function Goal3PredictionCard({
   onToggleScorePick,
   onRegenerateAiPredictions,
   regeneratingTarget,
+  onFetchTacticalIntel,
+  fetchingTacticalIntel = false,
 }: Goal3PredictionCardProps) {
   const [selectedModel, setSelectedModel] = useState<"baseline" | "adaptive">(
     "adaptive"
@@ -298,21 +303,59 @@ export function Goal3PredictionCard({
           return (
             <div
               key={m.matchIndex}
-              className="bg-slate-900 p-3 rounded-xl border border-indigo-500/30 flex items-center justify-between gap-2"
+              className="bg-slate-900 p-3 rounded-xl border border-indigo-500/30 space-y-1.5"
             >
-              <div className="min-w-0">
-                <div className="text-[11px] text-slate-400">
-                  第{m.matchIndex}試合
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] text-slate-400">
+                    第{m.matchIndex}試合
+                  </div>
+                  <div className="font-bold text-xs sm:text-sm text-slate-100 truncate">
+                    {m.homeTeam.teamName}{" "}
+                    <span className="text-slate-500 font-normal">vs</span>{" "}
+                    {m.awayTeam.teamName}
+                  </div>
                 </div>
-                <div className="font-bold text-xs sm:text-sm text-slate-100 truncate">
-                  {m.homeTeam.teamName}{" "}
-                  <span className="text-slate-500 font-normal">vs</span>{" "}
-                  {m.awayTeam.teamName}
-                </div>
+                <span className="font-mono font-bold text-xs sm:text-sm text-indigo-300 bg-slate-950 px-2.5 py-1 rounded-lg border border-indigo-500/30 shrink-0">
+                  [{hPicks}] - [{aPicks}]
+                </span>
               </div>
-              <span className="font-mono font-bold text-xs sm:text-sm text-indigo-300 bg-slate-950 px-2.5 py-1 rounded-lg border border-indigo-500/30 shrink-0">
-                [{hPicks}] - [{aPicks}]
-              </span>
+              {m.tacticalIntel && (
+                <div
+                  className="text-[10px] text-slate-400 border-t border-slate-800/80 pt-1.5 space-y-0.5"
+                  title={m.tacticalIntel.matchupSummary}
+                >
+                  <div className="flex items-center gap-1.5 flex-wrap font-mono">
+                    <span>
+                      {m.tacticalIntel.home.expectedFormation} /{" "}
+                      {m.tacticalIntel.away.expectedFormation}
+                    </span>
+                    {m.tacticalIntel.weatherCondition &&
+                      m.tacticalIntel.weatherCondition !== "clear" && (
+                        <span className="px-1 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-sans">
+                          {m.tacticalIntel.weatherCondition === "heavy_rain"
+                            ? "大雨"
+                            : m.tacticalIntel.weatherCondition === "rain"
+                            ? "雨"
+                            : "強風"}
+                        </span>
+                      )}
+                    {m.tacticalIntel.competitionContext &&
+                      m.tacticalIntel.competitionContext !== "league" && (
+                        <span className="px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-sans">
+                          {m.tacticalIntel.competitionContext === "cup_1st"
+                            ? "カップ1st"
+                            : m.tacticalIntel.competitionContext === "cup_2nd"
+                            ? "カップ2nd"
+                            : "ノックアウト"}
+                        </span>
+                      )}
+                  </div>
+                  <div className="truncate text-slate-400">
+                    {m.tacticalIntel.matchupSummary}
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}
@@ -330,31 +373,57 @@ export function Goal3PredictionCard({
             </p>
           </div>
 
-          {onRegenerateAiPredictions && (
-            <button
-              type="button"
-              onClick={() => onRegenerateAiPredictions(undefined)}
-              disabled={
-                isLocked ||
-                (regeneratingTarget !== null && regeneratingTarget !== undefined)
-              }
-              title={
-                isLocked
-                  ? "投票済みまたは結果確定済みのためAI再生成できません"
-                  : undefined
-              }
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 transition inline-flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Wand2
-                className={`w-3.5 h-3.5 ${
-                  regeneratingTarget === "all" ? "animate-spin" : ""
-                }`}
-              />
-              <span>
-                {regeneratingTarget === "all" ? "AI生成中..." : "AI再生成"}
-              </span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onFetchTacticalIntel && (
+              <button
+                type="button"
+                onClick={() => onFetchTacticalIntel(false)}
+                disabled={fetchingTacticalIntel || isLocked}
+                title={
+                  isLocked
+                    ? "投票済みまたは結果確定済みのため戦術情報を更新できません"
+                    : "Google検索グラウンディングで3試合の直近戦績・予想布陣・天候・欠場・大会条件を取得しλ補正を再計算します"
+                }
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 transition inline-flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Compass
+                  className={`w-3.5 h-3.5 ${
+                    fetchingTacticalIntel ? "animate-spin" : ""
+                  }`}
+                />
+                <span>
+                  {fetchingTacticalIntel
+                    ? "戦術取得中..."
+                    : "戦術・天候・欠場取得"}
+                </span>
+              </button>
+            )}
+            {onRegenerateAiPredictions && (
+              <button
+                type="button"
+                onClick={() => onRegenerateAiPredictions(undefined)}
+                disabled={
+                  isLocked ||
+                  (regeneratingTarget !== null && regeneratingTarget !== undefined)
+                }
+                title={
+                  isLocked
+                    ? "投票済みまたは結果確定済みのためAI再生成できません"
+                    : undefined
+                }
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 transition inline-flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Wand2
+                  className={`w-3.5 h-3.5 ${
+                    regeneratingTarget === "all" ? "animate-spin" : ""
+                  }`}
+                />
+                <span>
+                  {regeneratingTarget === "all" ? "AI生成中..." : "AI再生成"}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 6 Teams Compact Matrix Grid */}

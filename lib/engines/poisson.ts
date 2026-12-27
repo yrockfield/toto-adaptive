@@ -53,6 +53,60 @@ export function calcGoal3ScoreProbabilities(
 }
 
 /**
+ * Dixon-Coles 低得点相関補正を適用した試合同時スコア分布から、
+ * ホーム・アウェイそれぞれの [0点, 1点, 2点, 3点+] 周辺確率(%) を算出する
+ * - rho < 0 のとき 0-0 / 1-1 のロースコア相関がわずかに強まり、実サッカーの得点分布に近づく
+ */
+export function calcGoal3PairScoreProbabilities(
+  lambdaHome: number,
+  lambdaAway: number,
+  rho: number = -0.08
+): {
+  homeProbs: [number, number, number, number];
+  awayProbs: [number, number, number, number];
+} {
+  const safeH = Math.max(0.2, Math.min(4.0, lambdaHome));
+  const safeA = Math.max(0.2, Math.min(4.0, lambdaAway));
+  const safeRho = Math.max(-0.15, Math.min(0.1, rho));
+
+  const homeBuckets = [0, 0, 0, 0];
+  const awayBuckets = [0, 0, 0, 0];
+  let total = 0;
+
+  const maxGoals = 7;
+  for (let h = 0; h <= maxGoals; h++) {
+    const ph = poissonProb(safeH, h);
+    for (let a = 0; a <= maxGoals; a++) {
+      const pa = poissonProb(safeA, a);
+      let tau = 1;
+      if (h === 0 && a === 0) tau = Math.max(0.1, 1 - safeH * safeA * safeRho);
+      else if (h === 0 && a === 1) tau = Math.max(0.1, 1 + safeH * safeRho);
+      else if (h === 1 && a === 0) tau = Math.max(0.1, 1 + safeA * safeRho);
+      else if (h === 1 && a === 1) tau = Math.max(0.1, 1 - safeRho);
+
+      const joint = ph * pa * tau;
+      total += joint;
+      homeBuckets[Math.min(3, h)] += joint;
+      awayBuckets[Math.min(3, a)] += joint;
+    }
+  }
+
+  const normalize4 = (buckets: number[]): [number, number, number, number] => {
+    const denom = total || 1;
+    const r0 = Math.round((buckets[0] / denom) * 1000) / 10;
+    const r1 = Math.round((buckets[1] / denom) * 1000) / 10;
+    const r2 = Math.round((buckets[2] / denom) * 1000) / 10;
+    const r3 = Number(Math.max(0.5, 100 - (r0 + r1 + r2)).toFixed(1));
+    return [r0, r1, r2, r3];
+  };
+
+  return {
+    homeProbs: normalize4(homeBuckets),
+    awayProbs: normalize4(awayBuckets),
+  };
+}
+
+/**
  * ホーム・アウェイの実効λから、試合の勝敗確率 [P(1:ホーム勝), P(0:引分), P(2:アウェイ勝)] (%) を算出
  */
 export function calcMatchOutcomeProbabilities(

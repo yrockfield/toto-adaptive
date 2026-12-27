@@ -64,8 +64,8 @@ export default function AnalyticsPage() {
   );
 
   const learningSummary = useMemo(
-    () => learnFromSettledRounds(rounds),
-    [rounds]
+    () => learnFromSettledRounds(rounds, goal3Rounds),
+    [rounds, goal3Rounds]
   );
 
   // KPI集計 (toto / goal3 切替対応)

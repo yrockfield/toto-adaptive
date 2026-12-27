@@ -1,6 +1,7 @@
 import {
   AdaptiveLearningSummary,
   Goal3MatchData,
+  Goal3RoundRecord,
   GoalScorePick,
   Mark,
   MatchData,
@@ -20,6 +21,7 @@ import {
   simulateGoal3DividendRange,
 } from "./goal3Dividend";
 import {
+  calcGoal3PairScoreProbabilities,
   calcGoal3ScoreProbabilities,
   calcMatchOutcomeProbabilities,
   computeEffectiveLambda,
@@ -27,6 +29,7 @@ import {
 } from "./poisson";
 import {
   applyDrawTendencyDelta,
+  computeGoal3TacticalAdjustments,
   computeTacticalAdjustments,
 } from "./tacticalAdjustment";
 
@@ -71,7 +74,8 @@ export function hasPredictionForAdaptiveLearning(round: RoundRecord): boolean {
  * - 投票済み（購入済み）予想がある回はその予想を優先して評価する
  */
 export function learnFromSettledRounds(
-  records: RoundRecord[]
+  records: RoundRecord[],
+  goal3Records: Goal3RoundRecord[] = []
 ): AdaptiveLearningSummary {
   const settled = records
     .filter(
@@ -208,6 +212,69 @@ export function learnFromSettledRounds(
           ).toFixed(2)
         )
       : 0.64;
+
+  // 確定済み totoGOAL3 レコード（特に GOAL3 単独開催回など toto 未集計試合）の得点残差も学習へ還流
+  const countedRoundMatchKeys = new Set<string>();
+  settled.forEach((r) => {
+    r.matches.forEach((m) => {
+      countedRoundMatchKeys.add(`${r.roundNo}:${m.homeTeam}-${m.awayTeam}`);
+    });
+  });
+
+  const settledGoal3 = goal3Records
+    .filter((g) => g.isSettled)
+    .sort((a, b) => a.roundNo - b.roundNo);
+
+  for (const gRound of settledGoal3) {
+    for (const gm of gRound.matches) {
+      const key = `${gRound.roundNo}:${gm.homeTeam.teamName}-${gm.awayTeam.teamName}`;
+      if (countedRoundMatchKeys.has(key)) continue;
+      if (
+        gm.homeTeam.actualScore === undefined ||
+        gm.awayTeam.actualScore === undefined
+      ) {
+        continue;
+      }
+      totalMatchesAnalyzed++;
+      const hGoals = gm.homeTeam.actualScore === 3 ? 3.2 : gm.homeTeam.actualScore;
+      const aGoals = gm.awayTeam.actualScore === 3 ? 3.2 : gm.awayTeam.actualScore;
+
+      const hStat = ensureTeam(gm.homeTeam.teamName);
+      const aStat = ensureTeam(gm.awayTeam.teamName);
+
+      const hGoalRes = hGoals - gm.homeTeam.rawXg;
+      const hConcRes = aGoals - gm.awayTeam.opponentXga;
+      hStat.avgGoalResidual = Number(
+        (
+          (hStat.avgGoalResidual * hStat.matchesCount + hGoalRes) /
+          (hStat.matchesCount + 1)
+        ).toFixed(2)
+      );
+      hStat.avgConcededResidual = Number(
+        (
+          (hStat.avgConcededResidual * hStat.matchesCount + hConcRes) /
+          (hStat.matchesCount + 1)
+        ).toFixed(2)
+      );
+      hStat.matchesCount++;
+
+      const aGoalRes = aGoals - gm.awayTeam.rawXg;
+      const aConcRes = hGoals - gm.homeTeam.opponentXga;
+      aStat.avgGoalResidual = Number(
+        (
+          (aStat.avgGoalResidual * aStat.matchesCount + aGoalRes) /
+          (aStat.matchesCount + 1)
+        ).toFixed(2)
+      );
+      aStat.avgConcededResidual = Number(
+        (
+          (aStat.avgConcededResidual * aStat.matchesCount + aConcRes) /
+          (aStat.matchesCount + 1)
+        ).toFixed(2)
+      );
+      aStat.matchesCount++;
+    }
+  }
 
   return {
     settledRoundsCount: settled.length,
@@ -385,6 +452,8 @@ export function runGoal3PredictionEngine(
     side: "homeTeam" | "awayTeam";
     baseLambda: number;
     adaptLambda: number;
+    adaptProbs: [number, number, number, number];
+    tacticalReasons: string[];
     matchTotalXg: number;
     basePriority: number;
     adaptPriority: number;
@@ -405,14 +474,14 @@ export function runGoal3PredictionEngine(
       false
     );
 
-    const hAdaptLambda = computeEffectiveLambda(
+    const hRawAdaptLambda = computeEffectiveLambda(
       m.homeTeam.rawXg,
       m.homeTeam.opponentXga,
       true,
       hStat?.avgGoalResidual ?? 0,
       aStat?.avgConcededResidual ?? 0
     );
-    const aAdaptLambda = computeEffectiveLambda(
+    const aRawAdaptLambda = computeEffectiveLambda(
       m.awayTeam.rawXg,
       m.awayTeam.opponentXga,
       false,
@@ -420,14 +489,33 @@ export function runGoal3PredictionEngine(
       hStat?.avgConcededResidual ?? 0
     );
 
+    // Phase 2 GOAL3: 戦術・天候・大会性質・テンポ補正 + Dixon-Coles 低得点相関補正
+    const g3TacticalAdj = computeGoal3TacticalAdjustments(
+      m.tacticalIntel,
+      m.homeTeam.teamName,
+      m.awayTeam.teamName
+    );
+    const hAdaptLambda = Number(
+      Math.max(0.25, Math.min(3.6, hRawAdaptLambda + g3TacticalAdj.homeLambdaDelta)).toFixed(2)
+    );
+    const aAdaptLambda = Number(
+      Math.max(0.25, Math.min(3.6, aRawAdaptLambda + g3TacticalAdj.awayLambdaDelta)).toFixed(2)
+    );
+
+    const pairedProbs = calcGoal3PairScoreProbabilities(
+      hAdaptLambda,
+      aAdaptLambda,
+      g3TacticalAdj.dixonColesRho
+    );
+
     const matchTotalXg = hAdaptLambda + aAdaptLambda;
 
     const evalPriority = (
       lambdaVal: number,
+      probs: [number, number, number, number],
       votes: [number, number, number, number],
       isAdapt: boolean
     ): number => {
-      const probs = calcGoal3ScoreProbabilities(lambdaVal);
       const sortedProbs = [...probs].sort((a, b) => b - a);
       const topGap = Math.max(0.5, sortedProbs[0] - sortedProbs[1]); // 1位と2位が僅差なほどマルチ効果大
       const closenessScore = Math.max(0, 18 - topGap);
@@ -455,14 +543,18 @@ export function runGoal3PredictionEngine(
       side: "homeTeam",
       baseLambda: hBaseLambda,
       adaptLambda: hAdaptLambda,
+      adaptProbs: pairedProbs.homeProbs,
+      tacticalReasons: g3TacticalAdj.reasons,
       matchTotalXg,
       basePriority: evalPriority(
         hBaseLambda,
+        calcGoal3ScoreProbabilities(hBaseLambda),
         m.homeTeam.marketVoteRates,
         false
       ),
       adaptPriority: evalPriority(
         hAdaptLambda,
+        pairedProbs.homeProbs,
         m.homeTeam.marketVoteRates,
         true
       ),
@@ -472,14 +564,18 @@ export function runGoal3PredictionEngine(
       side: "awayTeam",
       baseLambda: aBaseLambda,
       adaptLambda: aAdaptLambda,
+      adaptProbs: pairedProbs.awayProbs,
+      tacticalReasons: g3TacticalAdj.reasons,
       matchTotalXg,
       basePriority: evalPriority(
         aBaseLambda,
+        calcGoal3ScoreProbabilities(aBaseLambda),
         m.awayTeam.marketVoteRates,
         false
       ),
       adaptPriority: evalPriority(
         aAdaptLambda,
+        pairedProbs.awayProbs,
         m.awayTeam.marketVoteRates,
         true
       ),
@@ -521,7 +617,7 @@ export function runGoal3PredictionEngine(
     const aCount = adaptSlotCounts.get(idx) ?? 1;
 
     const baseProbs = calcGoal3ScoreProbabilities(ft.baseLambda);
-    const adaptProbs = calcGoal3ScoreProbabilities(ft.adaptLambda);
+    const adaptProbs = ft.adaptProbs;
 
     const basePickRes = pickGoal3TeamScores(
       baseProbs,
@@ -542,12 +638,19 @@ export function runGoal3PredictionEngine(
       aCount
     );
 
+    const tacticalSuffix =
+      ft.tacticalReasons.length > 0
+        ? ` / ${ft.tacticalReasons.slice(0, 2).join("・")}`
+        : "";
+
     teamObj.lambdaXg = ft.adaptLambda;
     teamObj.baselineProbabilities = baseProbs;
     teamObj.modelProbabilities = adaptProbs;
     teamObj.baselinePicks = basePickRes.picks;
     teamObj.recommendedPicks = adaptPickRes.picks;
-    teamObj.analysisNote = adaptPickRes.note;
+    teamObj.analysisNote = adaptPickRes.note
+      ? `${adaptPickRes.note}${tacticalSuffix}`
+      : tacticalSuffix.replace(/^ \/ /, "") || undefined;
 
     basePicksList.push(basePickRes.picks);
     adaptPicksList.push(adaptPickRes.picks);

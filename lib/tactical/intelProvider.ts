@@ -341,6 +341,29 @@ export function parseAndNormalizeTacticalIntelResponse(
       ? Number(clamp(rawDraw, -0.1, 0.1).toFixed(2))
       : heuristic.drawTendencyDelta;
 
+    const rawWeather = String(raw.weatherCondition || "").toLowerCase();
+    const weatherCondition: MatchTacticalIntel["weatherCondition"] =
+      rawWeather === "clear" ||
+      rawWeather === "rain" ||
+      rawWeather === "heavy_rain" ||
+      rawWeather === "windy"
+        ? rawWeather
+        : undefined;
+
+    const rawComp = String(raw.competitionContext || "").toLowerCase();
+    const competitionContext: MatchTacticalIntel["competitionContext"] =
+      rawComp === "league" ||
+      rawComp === "cup_1st" ||
+      rawComp === "cup_2nd" ||
+      rawComp === "knockout"
+        ? rawComp
+        : undefined;
+
+    const rawTempo = Number(raw.totalGoalsTempoDelta);
+    const totalGoalsTempoDelta = !isNaN(rawTempo)
+      ? Number(clamp(rawTempo, -0.15, 0.15).toFixed(2))
+      : undefined;
+
     const matchupSummary =
       typeof raw.matchupSummary === "string" && raw.matchupSummary.trim()
         ? raw.matchupSummary.trim().slice(0, 120)
@@ -352,6 +375,9 @@ export function parseAndNormalizeTacticalIntelResponse(
       matchupAdvantage,
       matchupScore,
       drawTendencyDelta,
+      weatherCondition,
+      competitionContext,
+      totalGoalsTempoDelta,
       matchupSummary,
       source,
       fetchedAt,
@@ -468,6 +494,9 @@ ${matchLines}
       "matchupAdvantage": "home" | "away" | "even",
       "matchupScore": 0.35,
       "drawTendencyDelta": 0.02,
+      "weatherCondition": "clear",
+      "competitionContext": "league",
+      "totalGoalsTempoDelta": 0.04,
       "matchupSummary": "45文字以内で布陣・スタイルの相性と注目ポイントを要約"
     }
   ]
@@ -477,7 +506,10 @@ ${matchLines}
 - recentForm は古い→新しい順で最大5要素、値は "W" | "D" | "L" のみ。不明な場合は空配列 []。
 - playStyleTags は必ず次の中から最大3つ選択: "possession", "high_press", "counter", "wing_cross", "set_piece", "low_block", "direct"
 - matchupScore は -1.0（アウェイ大きく有利）〜 +1.0（ホーム大きく有利）の数値。
-- drawTendencyDelta はミラーゲームや撤退戦によるドロー増減目安（-0.10 〜 +0.10）。`;
+- drawTendencyDelta はミラーゲームや撤退戦によるドロー増減目安（-0.10 〜 +0.10）。
+- weatherCondition は "clear" | "rain" | "heavy_rain" | "windy" のいずれか（不明なら "clear"）。
+- competitionContext は "league" | "cup_1st" | "cup_2nd" | "knockout" のいずれか。
+- totalGoalsTempoDelta は試合全体の総得点傾向（撤退戦・雨天はマイナス、オープン展開・2ndレグ逆転狙いはプラス、-0.15 〜 +0.15）。`;
 
     const res = await callGeminiWithSearchGrounding(
       this.apiKey,

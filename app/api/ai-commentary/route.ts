@@ -314,20 +314,35 @@ ${matchLines}
         matchIndex: number;
         opponentName: string;
         team: Goal3TeamData;
+        tacticalNote: string;
       }[] = [];
 
       goal3Matches.forEach((m) => {
+        const ti = m.tacticalIntel;
+        const tNote = ti
+          ? ` | 布陣=${ti.home.expectedFormation} vs ${ti.away.expectedFormation}${
+              ti.weatherCondition && ti.weatherCondition !== "clear"
+                ? ` | 天候=${ti.weatherCondition}`
+                : ""
+            }${
+              ti.competitionContext && ti.competitionContext !== "league"
+                ? ` | 大会=${ti.competitionContext}`
+                : ""
+            } | 相性=${ti.matchupSummary}`
+          : "";
         flatTeams.push({
           teamSlotIndex: flatTeams.length + 1,
           matchIndex: m.matchIndex,
           opponentName: m.awayTeam.teamName,
           team: m.homeTeam,
+          tacticalNote: tNote,
         });
         flatTeams.push({
           teamSlotIndex: flatTeams.length + 1,
           matchIndex: m.matchIndex,
           opponentName: m.homeTeam.teamName,
           team: m.awayTeam,
+          tacticalNote: tNote,
         });
       });
 
@@ -340,7 +355,8 @@ ${matchLines}
         const teamLines = targetTeams
           .map(
             (ft) =>
-              `枠${ft.teamSlotIndex} (第${ft.matchIndex}試合 ${ft.team.isHome ? "HOME" : "AWAY"}): ${ft.team.teamName} (対${ft.opponentName}) | 直近xG=${ft.team.rawXg}, 対戦相手被xGA=${ft.team.opponentXga}, 補正λ=${ft.team.lambdaXg} | 投票率(0,1,2,3+)=[${ft.team.marketVoteRates.join(",")}] | 現在の推奨ピック数=${ft.team.recommendedPicks.length}個([${ft.team.recommendedPicks.join(",")}])`
+              `枠${ft.teamSlotIndex} (第${ft.matchIndex}試合 ${ft.team.isHome ? "HOME" : "AWAY"}): ${ft.team.teamName} (対${ft.opponentName}) | 直近xG=${ft.team.rawXg}, 対戦相手被xGA=${ft.team.opponentXga}, 補正λ=${ft.team.lambdaXg} | 投票率(0,1,2,3+)=[${ft.team.marketVoteRates.join(",")}] | 現在の推奨ピック数=${ft.team.recommendedPicks.length}個([${ft.team.recommendedPicks.join(",")}])` +
+              ft.tacticalNote
           )
           .join("\n");
 

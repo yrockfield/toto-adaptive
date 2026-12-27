@@ -123,10 +123,10 @@ export default function HomePage() {
     loadAllFromDb(true);
   }, [loadAllFromDb]);
 
-  // 確定済みレコードから学習サマリーを算出
+  // 確定済みレコード（toto + GOAL3単独回含む）から学習サマリーを算出
   const learningSummary = useMemo(
-    () => learnFromSettledRounds(rounds),
-    [rounds]
+    () => learnFromSettledRounds(rounds, goal3Rounds),
+    [rounds, goal3Rounds]
   );
 
   // 選択可能な開催回号リスト (降順)
@@ -856,6 +856,36 @@ export default function HomePage() {
         );
       }
 
+      // 同一開催回に未ロックの GOAL3 があれば、同一対戦カードの戦術インテルも同期して再計算
+      if (activeGoal3 && !isRoundLocked(activeGoal3)) {
+        const syncedG3Matches = activeGoal3.matches.map((gm) => {
+          const found = intelByTeams.get(
+            `${gm.homeTeam.teamName}-${gm.awayTeam.teamName}`
+          );
+          return found ? { ...gm, tacticalIntel: found } : gm;
+        }) as Goal3RoundRecord["matches"];
+        const gOut = runGoal3PredictionEngine(
+          syncedG3Matches,
+          activeGoal3.budget,
+          activeGoal3.salesAmount,
+          activeGoal3.carryOver,
+          learningSummary,
+          strategy
+        );
+        const updatedG3: Goal3RoundRecord = {
+          ...activeGoal3,
+          matches: gOut.updatedMatches,
+          baselineCombinations: gOut.baselineCombinations,
+          combinations: gOut.combinations,
+          baselineEstDividends: gOut.baselineEstDividends,
+          estDividends: gOut.estDividends,
+        };
+        await saveGoal3Round(updatedG3);
+        setGoal3Rounds((prev) =>
+          prev.map((g) => (g.id === updatedG3.id ? updatedG3 : g))
+        );
+      }
+
       const sourceLabel =
         data.source === "gemini-search-grounding"
           ? `Google検索グラウンディング${data.cached ? "（キャッシュ）" : ""}`
@@ -866,6 +896,112 @@ export default function HomePage() {
       setTimeout(() => setRetrainToast(null), 4000);
     } catch (err) {
       setRetrainToast(`戦術情報取得エラー: ${String(err)}`);
+      setTimeout(() => setRetrainToast(null), 3500);
+    } finally {
+      setFetchingTacticalIntel(false);
+    }
+  };
+
+  // totoGOAL3 専用の戦術・天候・大会条件・欠場インテル取得＆自動再計算
+  const handleFetchGoal3TacticalIntel = async (forceRefresh: boolean = false) => {
+    if (!activeGoal3 || isRoundLocked(activeGoal3)) {
+      setRetrainToast(
+        `第${selectedRoundNo}回 totoGOAL3 は投票済みまたは結果確定済みのため更新できません（ロック中）。`
+      );
+      setTimeout(() => setRetrainToast(null), 3000);
+      return;
+    }
+
+    setFetchingTacticalIntel(true);
+    try {
+      const savedApiKey =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("toto_gemini_api_key") || ""
+          : "";
+      const modelToUse =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("toto_gemini_selected_model") ||
+            "gemini-3.8-flash"
+          : "gemini-3.8-flash";
+
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (savedApiKey.trim()) {
+        headers["x-gemini-api-key"] = savedApiKey.trim();
+      }
+
+      const payloadMatches: MatchData[] = activeGoal3.matches.map((gm) => ({
+        matchIndex: gm.matchIndex,
+        homeTeam: gm.homeTeam.teamName,
+        awayTeam: gm.awayTeam.teamName,
+        matchDateTime: gm.matchDateTime,
+        features: {
+          marketVoteRate: [35, 30, 35],
+          homeXg: gm.homeTeam.rawXg,
+          awayXg: gm.awayTeam.rawXg,
+          homeXga: gm.awayTeam.opponentXga,
+          awayXga: gm.homeTeam.opponentXga,
+        },
+      }));
+
+      const res = await fetch("/api/tactical-intel", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          roundNo: selectedRoundNo,
+          matches: payloadMatches,
+          model: modelToUse,
+          forceRefresh,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data?.ok || !data.intelByMatch) {
+        setRetrainToast(
+          data?.error || "totoGOAL3 の戦術・天候・欠場情報の取得に失敗しました。"
+        );
+        setTimeout(() => setRetrainToast(null), 3500);
+        return;
+      }
+
+      const enrichedMatches = activeGoal3.matches.map((gm) => ({
+        ...gm,
+        tacticalIntel: data.intelByMatch[gm.matchIndex] ?? gm.tacticalIntel,
+      })) as Goal3RoundRecord["matches"];
+
+      const gOut = runGoal3PredictionEngine(
+        enrichedMatches,
+        activeGoal3.budget,
+        activeGoal3.salesAmount,
+        activeGoal3.carryOver,
+        learningSummary,
+        strategy
+      );
+
+      const updatedG3: Goal3RoundRecord = {
+        ...activeGoal3,
+        matches: gOut.updatedMatches,
+        baselineCombinations: gOut.baselineCombinations,
+        combinations: gOut.combinations,
+        baselineEstDividends: gOut.baselineEstDividends,
+        estDividends: gOut.estDividends,
+      };
+      await saveGoal3Round(updatedG3);
+      setGoal3Rounds((prev) =>
+        prev.map((g) => (g.id === updatedG3.id ? updatedG3 : g))
+      );
+
+      const sourceLabel =
+        data.source === "gemini-search-grounding"
+          ? `Google検索グラウンディング${data.cached ? "（キャッシュ）" : ""}`
+          : "ローカル戦術辞書（フォールバック）";
+      setRetrainToast(
+        `第${selectedRoundNo}回 totoGOAL3 の戦術・天候・欠場・大会条件を取得し、Dixon-Coles補正付きλで再計算しました（${sourceLabel}）`
+      );
+      setTimeout(() => setRetrainToast(null), 4000);
+    } catch (err) {
+      setRetrainToast(`GOAL3戦術情報取得エラー: ${String(err)}`);
       setTimeout(() => setRetrainToast(null), 3500);
     } finally {
       setFetchingTacticalIntel(false);
@@ -1400,6 +1536,8 @@ export default function HomePage() {
               handleRegenerateAiPredictions(targetTeamSlotIndex)
             }
             regeneratingTarget={regeneratingTarget}
+            onFetchTacticalIntel={handleFetchGoal3TacticalIntel}
+            fetchingTacticalIntel={fetchingTacticalIntel}
           />
           <AiCommentaryPanel
             goal3Record={activeGoal3}

@@ -164,3 +164,94 @@ export function applyDrawTendencyDelta(
   const r2 = Number(Math.max(1, 100 - r1 - r0).toFixed(1));
   return [r1, r0, r2];
 }
+
+export interface Goal3TacticalAdjustmentResult {
+  homeLambdaDelta: number; // 上限クリップ済み [-0.25, +0.25]
+  awayLambdaDelta: number; // 上限クリップ済み [-0.25, +0.25]
+  dixonColesRho: number; // 低得点相関パラメータ [-0.12, -0.02]
+  reasons: string[];
+}
+
+const MAX_GOAL3_LAMBDA_DELTA = 0.25;
+
+/**
+ * totoGOAL3 向けの上限付き戦術・天候・大会性質・テンポ補正を算出
+ */
+export function computeGoal3TacticalAdjustments(
+  intel: MatchTacticalIntel | undefined,
+  homeTeam: string,
+  awayTeam: string
+): Goal3TacticalAdjustmentResult {
+  if (!intel) {
+    return {
+      homeLambdaDelta: 0,
+      awayLambdaDelta: 0,
+      dixonColesRho: -0.08,
+      reasons: [],
+    };
+  }
+
+  const base = computeTacticalAdjustments(intel, homeTeam, awayTeam);
+  let homeDelta = base.homeLambdaDelta;
+  let awayDelta = base.awayLambdaDelta;
+  let rho = -0.08;
+  const reasons = [...base.reasons];
+
+  // 1. 天候補正（雨・強風は総得点λを押し下げ、ロースコア相関を強める）
+  if (intel.weatherCondition === "heavy_rain") {
+    homeDelta -= 0.1;
+    awayDelta -= 0.1;
+    rho -= 0.03;
+    reasons.push("★悪天候(大雨)でロースコア傾向");
+  } else if (
+    intel.weatherCondition === "rain" ||
+    intel.weatherCondition === "windy"
+  ) {
+    homeDelta -= 0.05;
+    awayDelta -= 0.05;
+    rho -= 0.015;
+    reasons.push(
+      intel.weatherCondition === "rain"
+        ? "★雨天ピッチで得点λ微減"
+        : "★強風条件で得点λ微減"
+    );
+  }
+
+  // 2. 大会性質補正（ルヴァン杯1stレグ慎重 vs 2ndレグ決着狙い）
+  if (intel.competitionContext === "cup_1st") {
+    homeDelta -= 0.04;
+    awayDelta -= 0.04;
+    rho -= 0.015;
+    reasons.push("★カップ戦1stレグで慎重展開");
+  } else if (intel.competitionContext === "cup_2nd") {
+    homeDelta += 0.05;
+    awayDelta += 0.05;
+    rho += 0.02;
+    reasons.push("★カップ戦2ndレグでオープン化警戒");
+  }
+
+  // 3. 試合テンポ・総得点傾向補正
+  const tempo = clamp(Number(intel.totalGoalsTempoDelta) || 0, -0.15, 0.15);
+  if (Math.abs(tempo) >= 0.03) {
+    homeDelta += tempo;
+    awayDelta += tempo;
+    if (tempo <= -0.05) rho -= 0.02;
+    else if (tempo >= 0.05) rho += 0.03;
+  }
+
+  // ドロー傾向が強い（ミラー・撤退戦）場合もロースコア相関を強める
+  if (base.drawProbDeltaPt >= 1.2) {
+    rho -= 0.02;
+  }
+
+  return {
+    homeLambdaDelta: Number(
+      clamp(homeDelta, -MAX_GOAL3_LAMBDA_DELTA, MAX_GOAL3_LAMBDA_DELTA).toFixed(3)
+    ),
+    awayLambdaDelta: Number(
+      clamp(awayDelta, -MAX_GOAL3_LAMBDA_DELTA, MAX_GOAL3_LAMBDA_DELTA).toFixed(3)
+    ),
+    dixonColesRho: Number(clamp(rho, -0.12, -0.02).toFixed(3)),
+    reasons: reasons.slice(0, 3),
+  };
+}

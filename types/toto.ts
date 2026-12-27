@@ -28,6 +28,9 @@ export interface MatchTacticalIntel {
   matchupAdvantage: "home" | "away" | "even";
   matchupScore: number; // -1.0 (アウェイ有利) 〜 +1.0 (ホーム有利)
   drawTendencyDelta?: number; // ミラーゲーム・撤退戦によるドロー傾向補正 (-0.1〜+0.1)
+  weatherCondition?: "clear" | "rain" | "heavy_rain" | "windy"; // 天候（雨・強風は総得点λ減）
+  competitionContext?: "league" | "cup_1st" | "cup_2nd" | "knockout"; // 大会性質（ルヴァン杯等）
+  totalGoalsTempoDelta?: number; // 試合全体の総得点テンポ補正 (-0.15〜+0.15)
   matchupSummary: string;
   source: "gemini-search-grounding" | "local-heuristic" | "api-football";
   fetchedAt: string;
@@ -165,6 +168,7 @@ export interface Goal3MatchData {
   homeTeam: Goal3TeamData;
   awayTeam: Goal3TeamData;
   matchDateTime: string;
+  tacticalIntel?: MatchTacticalIntel;
 }
 
 export interface Goal3RoundRecord {

@@ -145,8 +145,8 @@ export default function SettlePage() {
   };
 
   const learningSummary = useMemo(
-    () => learnFromSettledRounds(rounds),
-    [rounds]
+    () => learnFromSettledRounds(rounds, goal3Rounds),
+    [rounds, goal3Rounds]
   );
 
   const availableRoundNos = useMemo(() => {
