@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   CloudDownload,
   LayoutDashboard,
+  PiggyBank,
   Sparkles,
 } from "lucide-react";
 import { registerNewRoundInDb } from "@/lib/db";
@@ -75,11 +76,20 @@ export function Navbar({
             </div>
           </div>
 
-          <nav className="grid grid-cols-4 lg:flex lg:items-center gap-1.5 sm:gap-2">
+          <nav className="grid grid-cols-5 lg:flex lg:items-center gap-1.5 sm:gap-2">
             <Link href="/" className={navLinkClass(pathname === "/")}>
               <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
               <span className="sm:hidden">予想</span>
               <span className="hidden sm:inline">予想ダッシュボード</span>
+            </Link>
+
+            <Link
+              href="/goal3-ops"
+              className={navLinkClass(pathname === "/goal3-ops")}
+            >
+              <PiggyBank className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">G3運用</span>
+              <span className="hidden sm:inline">GOAL3資金運用</span>
             </Link>
 
             <Link
