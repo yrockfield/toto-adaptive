@@ -14,6 +14,7 @@ import {
   synthesizeAiMatchPrediction,
 } from "@/lib/ai/synthesizer";
 import { callGeminiTextWithSdk } from "@/lib/ai/geminiClient";
+import { isOverseasMatchSet } from "@/lib/scraper/parsers";
 import { PLAY_STYLE_LABELS } from "@/lib/tactical/intelProvider";
 import { logStructured } from "@/lib/logger";
 
@@ -198,7 +199,12 @@ export async function POST(req: NextRequest) {
           )
           .join("\n");
 
-        const jsonPrompt = `あなたはJリーグ・totoの数理クオンツAIです。以下の試合データと過去学習残差を踏まえ、各試合の予測勝率 probabilities ([ホーム勝%, 引分%, アウェイ勝%] 合計100)、推奨マーク recommendedMarks ("1","0","2"の配列、現在の推奨マーク数と同数を維持)、および簡潔で鋭いAI判定理由 analysisReason (45文字以内、過剰人気や妙味・戦術ポイントを明記) をJSON形式で出力してください。
+        const isOverseasRound = isOverseasMatchSet(targetMatches);
+        const leagueLabel = isOverseasRound
+          ? "欧州主要リーグ（プレミアリーグ・ブンデスリーガ等）の海外サッカー"
+          : "Jリーグ";
+
+        const jsonPrompt = `あなたは${leagueLabel}・totoの数理クオンツAIです。以下の試合データと過去学習残差を踏まえ、各試合の予測勝率 probabilities ([ホーム勝%, 引分%, アウェイ勝%] 合計100)、推奨マーク recommendedMarks ("1","0","2"の配列、現在の推奨マーク数と同数を維持)、および簡潔で鋭いAI判定理由 analysisReason (45文字以内、過剰人気や妙味・戦術ポイントを明記) をJSON形式で出力してください。
 
 対象データ:
 ${matchLines}
@@ -360,7 +366,17 @@ ${matchLines}
           )
           .join("\n");
 
-        const g3JsonPrompt = `あなたはJリーグ・totoGOAL3の数理クオンツAIです。以下のチーム別データと過去学習残差を踏まえ、各チームの0点・1点・2点・3点以上の予測確率 modelProbabilities ([0点%, 1点%, 2点%, 3+点%] 合計100)、推奨得点ピック recommendedPicks (0, 1, 2, 3 の数値配列、現在の推奨ピック数と同数を維持)、および簡潔で鋭いAI判定理由 analysisNote (50文字以内、3+過剰人気トラップや得点期待値λの妙味を明記) をJSON形式で出力してください。
+        const isOverseasG3 = isOverseasMatchSet(
+          goal3Matches.map((m) => ({
+            homeTeam: m.homeTeam.teamName,
+            awayTeam: m.awayTeam.teamName,
+          }))
+        );
+        const g3LeagueLabel = isOverseasG3
+          ? "欧州主要リーグ（プレミアリーグ・ブンデスリーガ等）の海外サッカー"
+          : "Jリーグ";
+
+        const g3JsonPrompt = `あなたは${g3LeagueLabel}・totoGOAL3の数理クオンツAIです。以下のチーム別データと過去学習残差を踏まえ、各チームの0点・1点・2点・3点以上の予測確率 modelProbabilities ([0点%, 1点%, 2点%, 3+点%] 合計100)、推奨得点ピック recommendedPicks (0, 1, 2, 3 の数値配列、現在の推奨ピック数と同数を維持)、および簡潔で鋭いAI判定理由 analysisNote (50文字以内、3+過剰人気トラップや得点期待値λの妙味を明記) をJSON形式で出力してください。
 
 対象データ:
 ${teamLines}
@@ -637,8 +653,13 @@ ${g3SummaryLines}
       )
       .join("\n");
 
+    const isOverseasCommentary = isOverseasMatchSet(matches);
+    const commentaryLeagueLabel = isOverseasCommentary
+      ? "海外サッカー（プレミアリーグ・ブンデスリーガ等）"
+      : "Jリーグ";
+
     const prompt = customQuestion
-      ? `あなたはJリーグとスポーツくじtotoの数理クオンツ＆戦術アナリストです。
+      ? `あなたは${commentaryLeagueLabel}とスポーツくじtotoの数理クオンツ＆戦術アナリストです。
 第${roundNo}回のxG・投票率・自己学習残差データに基づき、ユーザーの質問に対して具体的かつ的確に回答してください（見出し・箇条書き・太字を活用した読みやすい日本語Markdown形式）。
 
 【ユーザーの質問】
@@ -646,7 +667,7 @@ ${customQuestion}
 
 【第${roundNo}回 全試合データ（過去${learning?.settledRoundsCount ?? 6}回学習済 / ベイズxG重み=${Math.round((learning?.xgWeight ?? 0.64) * 100)}% / 逆張り成功率=${learning?.contrarianSuccessRate ?? 62.5}%）】
 ${matchSummaryLines}`
-      : `あなたはJリーグとスポーツくじtotoの数理クオンツ＆戦術アナリストです。
+      : `あなたは${commentaryLeagueLabel}とスポーツくじtotoの数理クオンツ＆戦術アナリストです。
 第${roundNo}回のxG（ゴール期待値）、公式投票率、および過去${learning?.settledRoundsCount ?? 6}回分の自己学習残差モデル（Adaptive Engine）の分析データに基づき、購入者向けの鋭い「今節の戦術展望＆プラス期待値攻略レポート」を日本語（Markdown形式）で作成してください。
 
 【分析対象データ】

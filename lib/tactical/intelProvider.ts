@@ -6,6 +6,7 @@ import {
   TeamTacticalProfile,
 } from "@/types/toto";
 import { callGeminiWithSearchGrounding } from "@/lib/ai/geminiClient";
+import { isOverseasMatchSet } from "@/lib/scraper/parsers";
 
 export const PLAY_STYLE_LABELS: Record<PlayStyleTag, string> = {
   possession: "ポゼッション",
@@ -85,6 +86,49 @@ const BASE_CLUB_PROFILES: Record<
   藤枝: { formation: "3-4-2-1", styles: ["possession", "wing_cross"] },
   今治: { formation: "3-5-2", styles: ["counter", "wing_cross"] },
   富山: { formation: "4-2-3-1", styles: ["high_press", "counter"] },
+  // --- 海外主要クラブ（プレミアリーグ・ブンデスリーガ・欧州主要） ---
+  リヴァプール: { formation: "4-2-3-1", styles: ["high_press", "possession", "wing_cross"] },
+  アーセナル: { formation: "4-3-3", styles: ["possession", "high_press", "set_piece"] },
+  マンC: { formation: "4-2-3-1", styles: ["possession", "wing_cross"] },
+  マンU: { formation: "3-4-2-1", styles: ["counter", "wing_cross"] },
+  チェルシー: { formation: "4-2-3-1", styles: ["possession", "high_press"] },
+  トッテナム: { formation: "4-3-3", styles: ["high_press", "possession"] },
+  ニューカッスル: { formation: "4-3-3", styles: ["high_press", "direct", "set_piece"] },
+  アストンV: { formation: "4-2-3-1", styles: ["high_press", "counter"] },
+  ブライトン: { formation: "4-2-3-1", styles: ["possession", "high_press"] },
+  フラム: { formation: "4-2-3-1", styles: ["possession", "wing_cross"] },
+  ブレントフォード: { formation: "4-3-3", styles: ["direct", "set_piece", "counter"] },
+  ウェストハム: { formation: "4-2-3-1", styles: ["counter", "set_piece"] },
+  クリスタルP: { formation: "3-4-2-1", styles: ["low_block", "counter"] },
+  ボーンマス: { formation: "4-2-3-1", styles: ["high_press", "direct"] },
+  ノッティンガム: { formation: "4-2-3-1", styles: ["low_block", "counter"] },
+  エヴァートン: { formation: "4-4-1-1", styles: ["low_block", "set_piece"] },
+  ウルヴズ: { formation: "3-4-2-1", styles: ["counter", "wing_cross"] },
+  イプスウィッチ: { formation: "4-2-3-1", styles: ["high_press", "counter"] },
+  レスター: { formation: "4-2-3-1", styles: ["counter", "wing_cross"] },
+  サウサンプトン: { formation: "3-5-2", styles: ["possession", "counter"] },
+  バイエルン: { formation: "4-2-3-1", styles: ["high_press", "possession", "wing_cross"] },
+  レバークーゼン: { formation: "3-4-2-1", styles: ["possession", "wing_cross", "high_press"] },
+  ドルトムント: { formation: "4-2-3-1", styles: ["high_press", "wing_cross"] },
+  ライプツィヒ: { formation: "4-4-2", styles: ["high_press", "direct", "counter"] },
+  フランクフルト: { formation: "3-4-2-1", styles: ["counter", "direct"] },
+  シュトゥットガルト: { formation: "4-2-3-1", styles: ["possession", "high_press"] },
+  フライブルク: { formation: "4-2-3-1", styles: ["low_block", "set_piece"] },
+  ヴォルフスブルク: { formation: "4-2-3-1", styles: ["counter", "direct"] },
+  マインツ: { formation: "3-4-2-1", styles: ["high_press", "direct"] },
+  ボルシアMG: { formation: "4-2-3-1", styles: ["counter", "wing_cross"] },
+  ウニオン: { formation: "3-5-2", styles: ["low_block", "set_piece"] },
+  ブレーメン: { formation: "3-5-2", styles: ["counter", "wing_cross"] },
+  アウクスブルク: { formation: "3-5-2", styles: ["low_block", "direct"] },
+  ホッフェンハイム: { formation: "3-4-1-2", styles: ["high_press", "direct"] },
+  Rマドリード: { formation: "4-3-3", styles: ["counter", "possession"] },
+  バルセロナ: { formation: "4-2-3-1", styles: ["high_press", "possession"] },
+  Aマドリード: { formation: "5-3-2", styles: ["low_block", "counter"] },
+  PSG: { formation: "4-3-3", styles: ["possession", "high_press"] },
+  インテル: { formation: "3-5-2", styles: ["possession", "wing_cross"] },
+  ミラン: { formation: "4-2-3-1", styles: ["counter", "wing_cross"] },
+  ユヴェントス: { formation: "4-2-3-1", styles: ["low_block", "possession"] },
+  ナポリ: { formation: "4-3-3", styles: ["counter", "wing_cross"] },
 };
 
 function clamp(val: number, min: number, max: number): number {
@@ -461,7 +505,15 @@ export class GeminiGroundingTacticalProvider implements TacticalIntelProvider {
       )
       .join("\n");
 
-    const prompt = `あなたはJリーグ専門のサッカー戦術アナリストです。Google検索を使って、第${roundNo}回 toto の以下の対象試合について最新情報（直近5試合の公式戦結果、前戦からの休養日数、予想フォーメーション、プレイスタイル、主な欠場者、両チームの布陣・スタイル相性）を調査し、厳密なJSONのみで出力してください。
+    const overseas = isOverseasMatchSet(matches);
+    const leaguePersona = overseas
+      ? "欧州主要リーグ（プレミアリーグ・ブンデスリーガ等）を含む海外サッカー専門の戦術アナリスト"
+      : "Jリーグ専門のサッカー戦術アナリスト";
+    const overseasExtraGuidance = overseas
+      ? "（英語・日本語の最新プレビュー記事も参照し、年末年始の過密日程・負傷者・出場停止・予想スタメンを反映してください）"
+      : "";
+
+    const prompt = `あなたは${leaguePersona}です。Google検索を使って、第${roundNo}回 toto の以下の対象試合について最新情報（直近5試合の公式戦結果、前戦からの休養日数、予想フォーメーション、プレイスタイル、主な欠場者、天候・大会条件、両チームの布陣・スタイル相性）を調査し、厳密なJSONのみで出力してください。${overseasExtraGuidance}
 
 【対象試合】
 ${matchLines}

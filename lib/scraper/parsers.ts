@@ -119,7 +119,104 @@ const FULL_TO_SHORT_NAME: Record<string, string> = {
   栃木シティ: "栃木C",
   湘南ベルマーレ: "湘南",
   横浜FC: "横浜FC",
+  // --- 海外サッカー（プレミアリーグ・ブンデスリーガ・欧州主要クラブ） ---
+  リヴァプール: "リヴァプール",
+  リバプール: "リヴァプール",
+  アーセナル: "アーセナル",
+  "マンチェスター・シティ": "マンC",
+  マンチェスターシティ: "マンC",
+  "マンチェスター・ユナイテッド": "マンU",
+  マンチェスターユナイテッド: "マンU",
+  チェルシー: "チェルシー",
+  トッテナム: "トッテナム",
+  "トッテナム・ホットスパー": "トッテナム",
+  ニューカッスル: "ニューカッスル",
+  "ニューカッスル・ユナイテッド": "ニューカッスル",
+  "アストン・ヴィラ": "アストンV",
+  アストンビラ: "アストンV",
+  ブライトン: "ブライトン",
+  "ブライトン＆ホーヴ・アルビオン": "ブライトン",
+  フラム: "フラム",
+  ブレントフォード: "ブレントフォード",
+  "ウェストハム・ユナイテッド": "ウェストハム",
+  ウェストハム: "ウェストハム",
+  "クリスタル・パレス": "クリスタルP",
+  ボーンマス: "ボーンマス",
+  "ノッティンガム・フォレスト": "ノッティンガム",
+  エヴァートン: "エヴァートン",
+  エバートン: "エヴァートン",
+  ウルヴァーハンプトン: "ウルヴズ",
+  ウルブズ: "ウルヴズ",
+  イプスウィッチ: "イプスウィッチ",
+  レスター: "レスター",
+  サウサンプトン: "サウサンプトン",
+  リーズ: "リーズ",
+  バーンリー: "バーンリー",
+  サンダーランド: "サンダーランド",
+  // ブンデスリーガ
+  "バイエルン・ミュンヘン": "バイエルン",
+  バイエルン: "バイエルン",
+  "バイヤー・レバークーゼン": "レバークーゼン",
+  レバークーゼン: "レバークーゼン",
+  "ボルシア・ドルトムント": "ドルトムント",
+  ドルトムント: "ドルトムント",
+  RBライプツィヒ: "ライプツィヒ",
+  ライプツィヒ: "ライプツィヒ",
+  "アイントラハト・フランクフルト": "フランクフルト",
+  フランクフルト: "フランクフルト",
+  シュトゥットガルト: "シュトゥットガルト",
+  フライブルク: "フライブルク",
+  ヴォルフスブルク: "ヴォルフスブルク",
+  マインツ: "マインツ",
+  "ボルシアMG": "ボルシアMG",
+  "ウニオン・ベルリン": "ウニオン",
+  "ヴェルダー・ブレーメン": "ブレーメン",
+  ブレーメン: "ブレーメン",
+  アウクスブルク: "アウクスブルク",
+  ホッフェンハイム: "ホッフェンハイム",
+  ハイデンハイム: "ハイデンハイム",
+  ボーフム: "ボーフム",
+  ザンクトパウリ: "ザンクトパウリ",
+  "ホルシュタイン・キール": "キール",
+  ケルン: "ケルン",
+  ハンブルガーSV: "ハンブルガー",
+  // その他欧州主要クラブ（CL/EL等）
+  "レアル・マドリード": "Rマドリード",
+  バルセロナ: "バルセロナ",
+  "アトレティコ・マドリード": "Aマドリード",
+  "パリ・サンジェルマン": "PSG",
+  インテル: "インテル",
+  ACミラン: "ミラン",
+  ユヴェントス: "ユヴェントス",
+  ナポリ: "ナポリ",
 };
+
+/**
+ * チーム名が海外クラブ（カタカナ主体または海外マスタ登録済み）かどうか簡易判定
+ */
+export function isOverseasTeamName(teamName: string): boolean {
+  const norm = normalizeTeamName(teamName);
+  if (!norm) return false;
+  // 漢字を含むチーム名はほぼJリーグ（ただし一部略称 "マンC", "Rマドリード" 等はカタカナ主体）
+  const hasKanji = /[\u4E00-\u9FFF]/.test(norm);
+  if (!hasKanji) return true;
+  return false;
+}
+
+/**
+ * 対戦カード群から海外サッカー開催回かJリーグ開催回かを判定
+ */
+export function isOverseasMatchSet(
+  matches: { homeTeam: string; awayTeam: string }[]
+): boolean {
+  if (matches.length === 0) return false;
+  let overseasTeams = 0;
+  for (const m of matches) {
+    if (isOverseasTeamName(m.homeTeam)) overseasTeams++;
+    if (isOverseasTeamName(m.awayTeam)) overseasTeams++;
+  }
+  return overseasTeams >= matches.length; // 全チームの50%以上が海外クラブ
+}
 
 export function toShortTeamName(raw: string): string {
   const norm = normalizeTeamName(raw).replace(/[・\.]/g, (m) => m);
@@ -193,10 +290,17 @@ export function estimateMatchXg(
   const [v1, , v2] = voteRate;
   const diff = (v1 - v2) / 100; // -1..+1
 
-  const estHomeXg = round2(clamp(1.36 + diff * 0.55, 0.85, 2.05));
-  const estAwayXg = round2(clamp(1.22 - diff * 0.50, 0.78, 1.95));
-  const estHomeXga = round2(clamp(1.16 - diff * 0.30, 0.85, 1.55));
-  const estAwayXga = round2(clamp(1.24 + diff * 0.30, 0.88, 1.62));
+  // 海外リーグ（プレミア・ブンデス等）はJリーグより平均得点レンジがやや高い傾向を反映
+  const overseas = isOverseasTeamName(homeTeam) || isOverseasTeamName(awayTeam);
+  const baseHomeXg = overseas ? 1.48 : 1.36;
+  const baseAwayXg = overseas ? 1.30 : 1.22;
+  const baseHomeXga = overseas ? 1.24 : 1.16;
+  const baseAwayXga = overseas ? 1.34 : 1.24;
+
+  const estHomeXg = round2(clamp(baseHomeXg + diff * 0.58, 0.85, 2.25));
+  const estAwayXg = round2(clamp(baseAwayXg - diff * 0.52, 0.78, 2.10));
+  const estHomeXga = round2(clamp(baseHomeXga - diff * 0.30, 0.85, 1.65));
+  const estAwayXga = round2(clamp(baseAwayXga + diff * 0.30, 0.88, 1.72));
 
   return {
     homeXg: hStat ? round2(hStat.xg * 0.75 + estHomeXg * 0.25) : estHomeXg,

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildTeamXgLookup,
   estimateMatchXg,
+  isOverseasMatchSet,
+  isOverseasTeamName,
   normalizeTeamName,
   parseLotInfoHtml,
   parseLotResultHtml,
@@ -129,5 +131,33 @@ describe("lib/scraper/parsers (pure HTML & stats parsers)", () => {
     expect(parsed.goal3Scores).toEqual([2, 1, 1, 1, 0, 2]);
     expect(parsed.goal3FirstPayout).toBe(62400);
     expect(parsed.goal3SecondPayout).toBe(3850);
+  });
+
+  it("maps overseas Premier League & Bundesliga club names and detects overseas rounds with higher xG baseline", () => {
+    expect(toShortTeamName("マンチェスター・シティ")).toBe("マンC");
+    expect(toShortTeamName("バイエルン・ミュンヘン")).toBe("バイエルン");
+    expect(toShortTeamName("アイントラハト・フランクフルト")).toBe("フランクフルト");
+
+    expect(isOverseasTeamName("リヴァプール")).toBe(true);
+    expect(isOverseasTeamName("バイエルン")).toBe(true);
+    expect(isOverseasTeamName("鹿島")).toBe(false);
+
+    expect(
+      isOverseasMatchSet([
+        { homeTeam: "リヴァプール", awayTeam: "アーセナル" },
+        { homeTeam: "バイエルン", awayTeam: "ドルトムント" },
+      ])
+    ).toBe(true);
+    expect(
+      isOverseasMatchSet([
+        { homeTeam: "町田", awayTeam: "神戸" },
+        { homeTeam: "鹿島", awayTeam: "柏" },
+      ])
+    ).toBe(false);
+
+    const lookup = buildTeamXgLookup();
+    const overseasXg = estimateMatchXg("リヴァプール", "アーセナル", [40, 30, 30], lookup);
+    const domesticXg = estimateMatchXg("未知クラブA", "未知クラブB", [40, 30, 30], lookup);
+    expect(overseasXg.homeXg).toBeGreaterThan(domesticXg.homeXg);
   });
 });

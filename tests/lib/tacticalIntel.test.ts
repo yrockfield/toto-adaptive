@@ -105,4 +105,25 @@ describe("lib/tactical/intelProvider", () => {
     expect(fallback[1].away.expectedFormation).toBe("4-2-3-1");
     expect(fallback[1].source).toBe("local-heuristic");
   });
+
+  it("provides overseas Premier League & Bundesliga tactical profiles in local fallback", () => {
+    const overseasFallback = synthesizeFallbackTacticalIntel([
+      {
+        matchIndex: 1,
+        homeTeam: "アーセナル",
+        awayTeam: "レバークーゼン",
+        matchDateTime: "2026-12-28 23:00",
+        features: {
+          marketVoteRate: [45, 25, 30],
+          homeXg: 1.65,
+          awayXg: 1.45,
+          homeXga: 1.0,
+          awayXga: 1.15,
+        },
+      },
+    ]);
+    expect(overseasFallback[1].home.expectedFormation).toBe("4-3-3");
+    expect(overseasFallback[1].away.expectedFormation).toBe("3-4-2-1");
+    expect(overseasFallback[1].home.playStyleTags).toContain("set_piece");
+  });
 });
