@@ -260,15 +260,21 @@ export default function HomePage() {
 
       if (!activeRound || isRoundLocked(activeRound)) return;
       const baseMatches: MatchData[] =
-        customMatches ||
-        activeRound.matches.map((m) => ({
-          matchIndex: m.matchIndex,
-          homeTeam: m.homeTeam,
-          awayTeam: m.awayTeam,
-          matchDateTime: m.matchDateTime,
-          features: m.features,
-          actual: m.actual,
-        }));
+        customMatches
+          ? customMatches.map((cm, idx) => ({
+              ...cm,
+              tacticalIntel:
+                cm.tacticalIntel ?? activeRound.matches[idx]?.tacticalIntel,
+            }))
+          : activeRound.matches.map((m) => ({
+              matchIndex: m.matchIndex,
+              homeTeam: m.homeTeam,
+              awayTeam: m.awayTeam,
+              matchDateTime: m.matchDateTime,
+              features: m.features,
+              tacticalIntel: m.tacticalIntel,
+              actual: m.actual,
+            }));
 
       const sales = customSales ?? activeRound.salesAmount;
       const co = customCO ?? activeRound.carryOver;
@@ -799,17 +805,46 @@ export default function HomePage() {
       const targetRounds = rounds.filter(
         (r) => r.roundNo === selectedRoundNo && !isRoundLocked(r)
       );
-      const updatedRecords: RoundRecord[] = targetRounds.map((r) => ({
-        ...r,
-        matches: r.matches.map((m) => {
+      const updatedRecords: RoundRecord[] = targetRounds.map((r) => {
+        const enrichedMatches: MatchData[] = r.matches.map((m) => {
           const found =
             intelByTeams.get(`${m.homeTeam}-${m.awayTeam}`) ||
             (r.id === sourceRound.id
               ? data.intelByMatch[m.matchIndex]
               : undefined);
-          return found ? { ...m, tacticalIntel: found } : m;
-        }),
-      }));
+          return {
+            matchIndex: m.matchIndex,
+            homeTeam: m.homeTeam,
+            awayTeam: m.awayTeam,
+            matchDateTime: m.matchDateTime,
+            features: m.features,
+            actual: m.actual,
+            tacticalIntel: found ?? m.tacticalIntel,
+          };
+        });
+
+        // 戦術・直近フォーム・相性補正を反映して Adaptive 予想を自動再計算（Baseline は純xG比較のため維持）
+        const adaptOut = runAdaptiveEngine(
+          enrichedMatches,
+          r.lotteryType,
+          r.budget,
+          r.salesAmount,
+          r.carryOver,
+          learningSummary,
+          r.strategyStyle ?? strategy
+        );
+
+        return {
+          ...r,
+          matches: r.matches.map((m, idx) => ({
+            ...m,
+            tacticalIntel: enrichedMatches[idx].tacticalIntel,
+            adaptive: adaptOut.predictions[idx],
+          })),
+          adaptiveCombinations: adaptOut.combinations,
+          adaptiveEstDividend: adaptOut.estDividend,
+        };
+      });
 
       if (updatedRecords.length > 0) {
         await saveRoundsBatch(updatedRecords);
@@ -826,7 +861,7 @@ export default function HomePage() {
           ? `Google検索グラウンディング${data.cached ? "（キャッシュ）" : ""}`
           : "ローカル戦術辞書（フォールバック）";
       setRetrainToast(
-        `第${selectedRoundNo}回の直近戦績・予想フォーメーション・スタイル相性を取得しました（${sourceLabel}）`
+        `第${selectedRoundNo}回の直近戦績・予想布陣・スタイル相性を取得し、Adaptive勝率・買い目を自動再計算しました（${sourceLabel}）`
       );
       setTimeout(() => setRetrainToast(null), 4000);
     } catch (err) {

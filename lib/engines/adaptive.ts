@@ -25,6 +25,10 @@ import {
   computeEffectiveLambda,
   pickGoal3TeamScores,
 } from "./poisson";
+import {
+  applyDrawTendencyDelta,
+  computeTacticalAdjustments,
+} from "./tacticalAdjustment";
 
 /**
  * 確定済みスコア文字列 "2-1" から [homeGoals, awayGoals] を抽出
@@ -243,14 +247,14 @@ export function runAdaptiveEngine(
     const aGoalBias = aStat ? aStat.avgGoalResidual : 0;
     const aDefBias = aStat ? aStat.avgConcededResidual : 0;
 
-    const lHome = computeEffectiveLambda(
+    const baseLHome = computeEffectiveLambda(
       m.features.homeXg,
       m.features.awayXga,
       true,
       hGoalBias,
       aDefBias
     );
-    const lAway = computeEffectiveLambda(
+    const baseLAway = computeEffectiveLambda(
       m.features.awayXg,
       m.features.homeXga,
       false,
@@ -258,10 +262,27 @@ export function runAdaptiveEngine(
       hDefBias
     );
 
-    const poissonProbs = calcMatchOutcomeProbabilities(lHome, lAway);
+    const tacticalAdj = computeTacticalAdjustments(
+      m.tacticalIntel,
+      m.homeTeam,
+      m.awayTeam
+    );
+
+    const lHome = Number(
+      Math.max(0.25, Math.min(3.6, baseLHome + tacticalAdj.homeLambdaDelta)).toFixed(2)
+    );
+    const lAway = Number(
+      Math.max(0.25, Math.min(3.6, baseLAway + tacticalAdj.awayLambdaDelta)).toFixed(2)
+    );
+
+    const rawPoissonProbs = calcMatchOutcomeProbabilities(lHome, lAway);
+    const poissonProbs = applyDrawTendencyDelta(
+      rawPoissonProbs,
+      tacticalAdj.drawProbDeltaPt
+    );
     const votes = m.features.marketVoteRate;
 
-    const appliedCorrections: string[] = [];
+    const appliedCorrections: string[] = [...tacticalAdj.reasons];
 
     if (hStat && Math.abs(hStat.avgGoalResidual) >= 0.25) {
       appliedCorrections.push(

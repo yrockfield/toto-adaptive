@@ -626,6 +626,19 @@ export function MatchAnalysisTable({
                     <p className="text-xs text-slate-300 leading-relaxed bg-slate-900/80 p-2.5 rounded-lg border border-slate-800">
                       {m.adaptive.analysisReason}
                     </p>
+                    {m.adaptive.appliedCorrections &&
+                      m.adaptive.appliedCorrections.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {m.adaptive.appliedCorrections.map((c, idx) => (
+                            <span
+                              key={idx}
+                              className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-200 border border-purple-500/30"
+                            >
+                              {c}
+                            </span>
+                          ))}
+                        </div>
+                      )}
 
                     <div className="flex flex-wrap items-center gap-2">
                       {onRegenerateAiPredictions && (
@@ -866,9 +879,24 @@ export function MatchAnalysisTable({
                       </td>
                       <td className="py-2.5 px-2 text-xs text-slate-300 break-words leading-snug">
                         <div className="flex items-start justify-between gap-1.5">
-                          <span className="flex-1">
-                            {m.adaptive.analysisReason}
-                          </span>
+                          <div className="flex-1 min-w-0">
+                            <span>{m.adaptive.analysisReason}</span>
+                            {m.adaptive.appliedCorrections &&
+                              m.adaptive.appliedCorrections.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {m.adaptive.appliedCorrections.map(
+                                    (c, idx) => (
+                                      <span
+                                        key={idx}
+                                        className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-200 border border-purple-500/30 leading-tight"
+                                      >
+                                        {c}
+                                      </span>
+                                    )
+                                  )}
+                                </div>
+                              )}
+                          </div>
                           {onRegenerateAiPredictions && (
                             <button
                               type="button"
